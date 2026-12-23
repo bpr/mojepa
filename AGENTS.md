@@ -118,14 +118,14 @@ CUDA_VISIBLE_DEVICES=-1 ...          # hide the GPU
 
 ## Long runs
 
-- A step of the default configuration (batch 256) needs about 6 GB of
+- A step of the default configuration (batch 256) needs about 4 GB of
   memory on the CPU (on the GPU it was 9 GB, not measured since minigrad
   came to need less). Check what is free, and cap the process:
   `systemd-run --user --scope -p MemoryMax=11G -p MemorySwapMax=0 ...`.
-- A step of `video_jepa` needs about 1.1 GB for each clip of the batch, so
+- A step of `video_jepa` needs about 0.7 GB for each clip of the batch, so
   its default batch of 64 fits no machine here: always set
-  `data.batch_size`. One of `ac_video_jepa` needs 4.3 GB at a batch of 32,
-  and some 22 GB at its default of 384.
+  `data.batch_size`. One of `ac_video_jepa` needs up to 1.9 GB at a batch
+  of 32 and 3.1 GB at 64; its default of 384 has not been tried.
 - `ac_video_jepa` evaluates by planning after every epoch, which takes
   hours on the CPU: set `meta.plan_every=0` there.
 - A `Planner` replays a captured computation, so it must not outlive a

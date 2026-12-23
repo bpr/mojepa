@@ -51,7 +51,7 @@ pixi run image-jepa meta.load_model=true               # go on after a stop
 ```
 
 It writes `log.csv` and checkpoints to `runs/image_jepa` (`meta.out_dir`).
-On 8 cores the default takes two to three days and 6 GB of memory. On an
+On 8 cores the default takes two to three days and 4 GB of memory. On an
 NVIDIA GPU, add `meta.device=cuda`: about 4 hours on an RTX 5070 Ti, where
 it held up to 9 GB before minigrad came to need less (not measured since).
 For a quick look, make it smaller:
@@ -71,8 +71,8 @@ pixi run image-jepa model.type=vit_s data.batch_size=512 \
     meta.out_dir=runs/vit_s
 ```
 
-By its use at smaller batches on the CPU, ViT-S needs 7 to 8 GB of memory
-at this batch size.
+By its use at smaller batches on the CPU, ViT-S needed 7 to 8 GB of memory
+at this batch size before minigrad came to need less (not measured since).
 
 ## Training video_jepa
 
@@ -90,9 +90,9 @@ is the measure of how well it sees the future. The log and checkpoints go
 to `runs/video_jepa`.
 
 **Choose the batch size by memory.** The encoder keeps every frame at 64 x
-64, and a step takes about 1.1 GB for each clip of the batch: 1.3 GB at 1,
-2.4 GB at 2, and 4.6 GB at 4, measured on the CPU. eb_jepa's default of 64
-would take some 70 GB (PyTorch, at 4.1 GB for a batch of 4, some 60 GB).
+64, and a step takes about 0.7 GB for each clip of the batch: 0.9 GB at 1,
+1.6 GB at 2, and 3.0 GB at 4, measured on the CPU. eb_jepa's default of 64
+would take some 45 GB (PyTorch, at 4.1 GB for a batch of 4, some 60 GB).
 Smaller batches are not the same experiment. On 8 cores a step takes about
 half a second per clip, so an epoch of all 18,000 clips takes 2 to 3 hours;
 `data.train_limit` and `data.val_limit` shorten it.
@@ -115,11 +115,12 @@ goals in the other room, 20 times: the `success_rate` in `log.csv` is the
 measure of what it has learned. The log and checkpoints go to
 `runs/ac_video_jepa`.
 
-**Memory grows with the batch.** Measured on the CPU, a step takes 0.5 GB
-at a batch of 2, 1.6 GB at 8, and 4.3 GB at 32, of which up to 2 GB are
-freed memory kept for reuse. By that, eb_jepa's default of 384 needs some
-22 GB, more than most GPUs have. At 32, a step takes about 2 seconds on 8
-cores, and an epoch of 100,000 trajectories under 2 hours.
+**Memory grows with the batch.** Measured on the CPU, the process takes 0.7
+GB at a batch of 8, 1.7 to 1.9 GB at 32 (PyTorch 1.2 GB), and 3.1 GB at 64,
+where the tensors themselves take 1.5 GB. By that, those of eb_jepa's
+default of 384 need some 9 GB; that has not been tried. At 32, a step takes
+0.6 to 0.7 seconds on 8 cores, and an epoch of 100,000 trajectories some 35
+minutes.
 
 **Planning is slow on the CPU.** Each action tries 200 sequences of 90
 actions 20 times over, which takes nearly 5 seconds, so an evaluation
@@ -197,8 +198,7 @@ a case to `tools/gen_torch_fixtures.py`.
 
 1. The first full training run of `image_jepa`, on the GPU.
 2. A training run with a ViT backbone.
-3. A training run of `video_jepa`. To take less memory per clip, padded
-   convolutions could stop keeping a padded copy of their input.
+3. A training run of `video_jepa`.
 4. A training run of `ac_video_jepa`, on a GPU, where planning can keep up.
 
 ## License
