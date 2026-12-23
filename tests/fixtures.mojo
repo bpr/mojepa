@@ -1,0 +1,64 @@
+"""What PyTorch computed (`tools/gen_torch_fixtures.py`), and comparison
+with it."""
+
+from minigrad import Tensor
+from minigrad.safetensors import safe_load
+from mojepa import StateDict
+
+
+def vector(values: List[Float64]) -> Tensor:
+    """A `float32` vector (`Tensor([...])` is ambiguous in Mojo 1.4)."""
+    return Tensor(values)
+
+
+struct Case(Movable):
+    """The tensors named `name/...` in the fixtures."""
+
+    var name: String
+    var all: Dict[String, Tensor]
+
+    def __init__(out self, name: String) raises:
+        self.name = name
+        self.all = safe_load("tests/data/torch.safetensors")
+
+    def __getitem__(self, key: String) raises -> Tensor:
+        var full = String(t"{self.name}/{key}")
+        var t = self.all.get(full)
+        if not t:
+            raise Error(t"no fixture {full}")
+        return t.value()
+
+    def input(self, key: String) raises -> Tensor:
+        """An input that takes a gradient."""
+        return self[key].requires_grad_()
+
+    def close(self, got: Tensor, key: String, atol: Float64 = 2e-6) raises:
+        """Checks `got` against a fixture, to `atol` plus 1e-5 of the
+        value."""
+        assert_close(got, self[key], String(t"{self.name}/{key}"), atol)
+
+    def backward(self, y: Tensor, atol: Float64 = 2e-6) raises:
+        """Differentiates `(y * cot).sum()`, as the fixtures did, then
+        checks `y`."""
+        (y * self["cot"]).sum().backward()
+        self.close(y, "out", atol)
+
+    def fill(self, state: StateDict) raises:
+        """Gives a layer the parameters PyTorch's had."""
+        for i in range(len(state)):
+            var key = String(t"p.{state.names[i]}")
+            _ = state.tensors[i].assign(self[key])
+
+
+def assert_close(
+    got: Tensor, expected: Tensor, what: String, atol: Float64
+) raises:
+    """Checks shape and values, to `atol` plus 1e-5 of the value."""
+    if got.shape() != expected.shape():
+        raise Error(t"{what}: shape {got.shape()}, not {expected.shape()}")
+    var a = got.tolist()
+    var b = expected.tolist()
+    for i in range(len(b)):
+        # Written so that a NaN fails.
+        if not (abs(a[i] - b[i]) <= atol + 1e-5 * abs(b[i])):
+            raise Error(t"{what}[{i}]: got {a[i]}, PyTorch has {b[i]}")

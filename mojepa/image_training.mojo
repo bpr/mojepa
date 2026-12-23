@@ -1,0 +1,622 @@
+"""Training `image_jepa` on CIFAR-10 (`mojepa.image_training`).
+
+An `ImageTrainer` holds everything a run needs: the model, the linear
+probe, the optimizer, the schedule, and the loss. The probe is a linear
+classifier trained along with the model, on features it cannot influence;
+its accuracy on the test images tells how good they are.
+
+```mojo
+var config = ImageConfig()
+config.set("loss.type", "bcs")
+var train = Cifar10.load("data/cifar-10-batches-bin", train=True)
+var test = Cifar10.load("data/cifar-10-batches-bin", train=False)
+var trainer = ImageTrainer(config)
+trainer.run(train, test)
+```
+
+`examples/image_jepa.mojo` is this as a program.
+"""
+
+from std.os import makedirs
+from std.os.path import exists
+from std.time import perf_counter_ns
+from std.utils.numerics import isfinite
+
+from minigrad import DT, Device, Tensor
+from minigrad.nn import Linear, Module
+
+from .cifar10 import Cifar10
+from .image_jepa import ImageSSL
+from .losses import BCS, VICRegLoss
+from .modes import eval_mode
+from .optim import LARS, ParamGroup
+from .resnet import ResNet18
+from .schedulers import WarmupCosineScheduler
+from .state import StateDict, Stateful, join
+
+
+struct ImageConfig(Copyable):
+    """The settings of a run, by default those of eb_jepa's
+    `image_jepa/cfgs/default.yaml`."""
+
+    var seed: Int
+    """Determines the initial weights, the order of images, and views."""
+    var batch_size: Int
+    """The images per step."""
+    var width: Int
+    """The channels of the ResNet's first stage; eb_jepa's is 64."""
+    var use_projector: Bool
+    """Whether a projector precedes the loss."""
+    var proj_hidden_dim: Int
+    """The size between the projector's layers."""
+    var proj_output_dim: Int
+    """The size of the embeddings."""
+    var loss: String
+    """`vicreg` or `bcs`."""
+    var std_coeff: Float64
+    """The weight of VICReg's variance term."""
+    var cov_coeff: Float64
+    """The weight of VICReg's covariance term."""
+    var lmbd: Float64
+    """The weight of BCS's normality term."""
+    var epochs: Int
+    """The number of passes over the training images."""
+    var lr: Float64
+    """The highest learning rate."""
+    var probe_lr: Float64
+    """The probe's learning rate in the first epoch. After it, the
+    schedule gives the probe the model's, as in eb_jepa."""
+    var weight_decay: Float64
+    """The weight decay."""
+    var warmup_epochs: Int
+    """The epochs of rising learning rate."""
+    var warmup_start_lr: Float64
+    """The learning rate at the start of the warmup."""
+    var min_lr: Float64
+    """The learning rate at the end of the run."""
+    var log_every: Int
+    """The steps between lines on progress within an epoch; 0 for none."""
+    var save_every: Int
+    """The epochs between checkpoints that are kept; 0 for none. The
+    latest is always saved."""
+    var device: Device
+    """Where the model is trained."""
+    var out_dir: String
+    """The directory for checkpoints and `log.csv`; empty for neither."""
+
+    def __init__(out self):
+        """Creates the default settings."""
+        self.seed = 42
+        self.batch_size = 256
+        self.width = 64
+        self.use_projector = True
+        self.proj_hidden_dim = 2048
+        self.proj_output_dim = 2048
+        self.loss = "vicreg"
+        self.std_coeff = 1.0
+        self.cov_coeff = 80.0
+        self.lmbd = 10.0
+        self.epochs = 300
+        self.lr = 0.3
+        self.probe_lr = 0.1
+        self.weight_decay = 1e-4
+        self.warmup_epochs = 10
+        self.warmup_start_lr = 3e-5
+        self.min_lr = 0.0
+        self.log_every = 20
+        self.save_every = 50
+        self.device = Device.CPU
+        self.out_dir = "runs/image_jepa"
+
+    def set(mut self, key: String, value: String) raises:
+        """Changes a setting by its name in eb_jepa's configuration.
+
+        Args:
+            key: The name, such as `optim.epochs`.
+            value: The value, as text.
+
+        Raises:
+            Error: If there is no such setting, or the value does not fit.
+        """
+        if key == "meta.seed":
+            self.seed = atol(value)
+        elif key == "data.batch_size":
+            self.batch_size = _positive(key, value)
+        elif key == "model.width":
+            self.width = _positive(key, value)
+        elif key == "model.use_projector":
+            if value not in ("true", "false"):
+                raise Error(t"{key}={value}: not true or false")
+            self.use_projector = value == "true"
+        elif key == "model.proj_hidden_dim":
+            self.proj_hidden_dim = _positive(key, value)
+        elif key == "model.proj_output_dim":
+            self.proj_output_dim = _positive(key, value)
+        elif key == "loss.type":
+            if value not in ("vicreg", "bcs"):
+                raise Error(t"{key}={value}: not vicreg or bcs")
+            self.loss = value
+        elif key == "loss.std_coeff":
+            self.std_coeff = atof(value)
+        elif key == "loss.cov_coeff":
+            self.cov_coeff = atof(value)
+        elif key == "loss.lmbd":
+            self.lmbd = atof(value)
+        elif key == "optim.epochs":
+            self.epochs = _positive(key, value)
+        elif key == "optim.lr":
+            self.lr = atof(value)
+        elif key == "optim.probe_lr":
+            self.probe_lr = atof(value)
+        elif key == "optim.weight_decay":
+            self.weight_decay = atof(value)
+        elif key == "optim.warmup_epochs":
+            self.warmup_epochs = atol(value)
+        elif key == "optim.warmup_start_lr":
+            self.warmup_start_lr = atof(value)
+        elif key == "optim.min_lr":
+            self.min_lr = atof(value)
+        elif key == "logging.log_every":
+            self.log_every = atol(value)
+        elif key == "logging.save_every":
+            self.save_every = atol(value)
+        elif key == "meta.device":
+            self.device = Device.named(value)
+        elif key == "meta.out_dir":
+            self.out_dir = value
+        else:
+            raise Error(t"no setting '{key}'")
+
+
+def _positive(key: String, value: String) raises -> Int:
+    var n = atol(value)
+    if n < 1:
+        raise Error(t"{key}={value}: not positive")
+    return n
+
+
+struct LinearProbe(Copyable, Module, Stateful):
+    """A linear classifier that measures how good features are."""
+
+    var classifier: Linear
+    """The only layer."""
+
+    def __init__(out self, features_dim: Int, classes: Int = 10):
+        """Draws the weights as PyTorch does.
+
+        Args:
+            features_dim: The size of a feature vector.
+            classes: The number of classes.
+        """
+        self.classifier = Linear(features_dim, classes)
+
+    def __call__(self, features: Tensor) raises -> Tensor:
+        """Scores the classes.
+
+        Args:
+            features: The features, `(N, features_dim)`. Detach them to
+                keep the probe from training the network behind them.
+
+        Returns:
+            The scores before the softmax, `(N, classes)`.
+
+        Raises:
+            Error: If the shape of `features` does not fit.
+        """
+        return self.classifier(features)
+
+    def parameters(self) -> List[Tensor]:
+        """Lists the trained tensors.
+
+        Returns:
+            The weight and the bias.
+        """
+        return self.classifier.parameters()
+
+    def add_state(self, prefix: String, mut state: StateDict) raises:
+        """Adds the weight and the bias within `classifier`.
+
+        Args:
+            prefix: The start of the names.
+            state: The dictionary to add to.
+
+        Raises:
+            Error: If a name is taken.
+        """
+        state.add(join(prefix, "classifier"), self.classifier)
+
+
+@fieldwise_init
+struct EpochMetrics(Copyable):
+    """Averages over the steps of an epoch."""
+
+    var loss: Float64
+    """The self-supervised loss."""
+    var invariance: Float64
+    """Its invariance term."""
+    var regularization: List[Float64]
+    """Its other terms, unweighted: VICReg's variance and covariance, or
+    BCS's normality."""
+    var probe_loss: Float64
+    """The probe's cross-entropy on the first views."""
+    var probe_accuracy: Float64
+    """The percentage of first views it classifies correctly."""
+
+
+@fieldwise_init
+struct Evaluation(Copyable):
+    """How well the probe classifies images."""
+
+    var accuracy: Float64
+    """The percentage classified correctly."""
+    var loss: Float64
+    """The cross-entropy, averaged over batches as eb_jepa does."""
+
+
+struct ImageTrainer(Movable):
+    """A training run of `image_jepa`, which can be saved and resumed."""
+
+    var config: ImageConfig
+    """The settings."""
+    var model: ImageSSL[ResNet18]
+    """The backbone and the projector."""
+    var probe: LinearProbe
+    """The classifier trained on the features."""
+    var optimizer: LARS
+    """The optimizer: group 0 is the model, and group 1 the probe."""
+    var schedule: WarmupCosineScheduler
+    """The learning rate of each epoch."""
+    var bcs: BCS
+    """The BCS loss, used if it is the one configured."""
+    var _epoch: Tensor
+    """The number of epochs finished: an `int64` scalar, to be saved."""
+
+    def __init__(out self, config: ImageConfig) raises:
+        """Draws the initial weights.
+
+        This seeds minigrad's global generator.
+
+        Args:
+            config: The settings.
+
+        Raises:
+            Error: If the settings do not fit together.
+        """
+        Tensor.manual_seed(config.seed)
+        self.config = config.copy()
+        self.schedule = WarmupCosineScheduler(
+            config.warmup_epochs,
+            config.epochs,
+            config.lr,
+            config.min_lr,
+            config.warmup_start_lr,
+        )
+        self.model = ImageSSL(
+            ResNet18(width=config.width),
+            config.proj_hidden_dim,
+            config.proj_output_dim,
+            use_projector=config.use_projector,
+        )
+        self.probe = LinearProbe(self.model.backbone.features_dim())
+        # Before the optimizer is made: it keeps its state beside them.
+        for p in self.model.parameters() + self.probe.parameters():
+            _ = p.to_(config.device)
+        self.optimizer = LARS(
+            [
+                ParamGroup(
+                    self.model.parameters(), config.lr, config.weight_decay
+                ),
+                ParamGroup(
+                    self.probe.parameters(),
+                    config.probe_lr,
+                    config.weight_decay,
+                ),
+            ],
+            momentum=0.9,
+            eta=0.02,
+        )
+        self.bcs = BCS(lmbd=config.lmbd)
+        self._epoch = Tensor.from_list([0.0], [], DT.int64)
+
+    def epoch(self) raises -> Int:
+        """Counts the epochs finished.
+
+        Returns:
+            Their number, which is the index of the next one.
+
+        Raises:
+            Error: If the count cannot be read.
+        """
+        return Int(self._epoch.item())
+
+    def batches(self, data: Cifar10) raises -> List[List[Int]]:
+        """Divides images into the batches of the next epoch.
+
+        Args:
+            data: The training images.
+
+        Returns:
+            The indices of each batch's images, in random order. Those
+            left over from the last full batch are in none.
+
+        Raises:
+            Error: If there is no full batch.
+        """
+        var size = self.config.batch_size
+        if len(data) < size:
+            raise Error(t"{len(data)} images for batches of {size}")
+        var order = data.order(self.config.seed, self.epoch())
+        var out = List[List[Int]]()
+        for start in range(0, len(order) - size + 1, size):
+            out.append(List(Span(order)[start : start + size]))
+        return out^
+
+    def train_epoch(mut self, data: Cifar10) raises -> EpochMetrics:
+        """Trains on every image once, in random order.
+
+        As in eb_jepa, images left over from the last full batch are
+        skipped, and the learning rates change after the epoch: the first
+        one trains at the highest rate, and epoch `e + 1` at the rate that
+        the schedule has for `e`.
+
+        Args:
+            data: The training images.
+
+        Returns:
+            The averages over the epoch.
+
+        Raises:
+            Error: If there is no full batch, or the loss is no longer
+                finite.
+        """
+        var size = self.config.batch_size
+        var batches = self.batches(data)
+        var steps = len(batches)
+        var epoch = self.epoch()
+        var sums = List[Float64]()
+        var before = Tensor.training()
+        Tensor.train(True)
+        var start = perf_counter_ns()
+        for step in range(steps):
+            var values: List[Float64]
+            try:
+                values = self._step(data, batches[step], epoch)
+            except e:
+                Tensor.train(before)
+                raise e^
+            if not isfinite(values[0]):
+                Tensor.train(before)
+                raise Error(
+                    t"epoch {epoch}, step {step}: the loss is {values[0]}"
+                )
+            if step == 0:
+                sums = List[Float64](length=len(values), fill=0.0)
+            for i in range(len(values)):
+                sums[i] += values[i]
+            var every = self.config.log_every
+            if every > 0 and (step + 1) % every == 0:
+                var seconds = Float64(perf_counter_ns() - start) / 1e9
+                print(
+                    (
+                        t"  step {step + 1}/{steps}: loss"
+                        t" {_fixed(values[0], 4)}, probe"
+                        t" {_fixed(100.0 * values[2] / Float64(size), 1)}%,"
+                        t" {_fixed(seconds / Float64(step + 1), 2)} s per step"
+                    ),
+                    flush=True,
+                )
+        Tensor.train(before)
+        self.schedule.step(self.optimizer, epoch)
+        _ = self._epoch.assign(
+            Tensor.from_list([Float64(epoch + 1)], [], DT.int64)
+        )
+        var n = Float64(steps)
+        return EpochMetrics(
+            loss=sums[0] / n,
+            probe_loss=sums[1] / n,
+            probe_accuracy=100.0 * sums[2] / (n * Float64(size)),
+            invariance=sums[3] / n,
+            regularization=[sums[i] / n for i in range(4, len(sums))],
+        )
+
+    def _step(
+        mut self, data: Cifar10, chosen: List[Int], epoch: Int
+    ) raises -> List[Float64]:
+        """Trains on one batch. Returns the loss, the probe's loss, the
+        number it got right, and the loss's terms."""
+        var batch = data.views(chosen, self.config.seed, epoch)
+        var device = self.config.device
+        var labels = batch.labels.to(device)
+        var a = self.model(batch.view1.to(device))
+        var b = self.model(batch.view2.to(device))
+        var loss: Tensor
+        var terms: List[Tensor]
+        if self.config.loss == "bcs":
+            var l = self.bcs(a.projections, b.projections)
+            loss = l.loss
+            terms = [l.invariance, l.bcs]
+        else:
+            var vicreg = VICRegLoss(
+                std_coeff=self.config.std_coeff,
+                cov_coeff=self.config.cov_coeff,
+            )
+            var l = vicreg(a.projections, b.projections)
+            loss = l.loss
+            terms = [l.invariance, l.variance, l.covariance]
+        var scores = self.probe(a.features.detach())
+        var probe_loss = scores.sparse_categorical_crossentropy(labels)
+        var right = scores.detach().argmax(1).eq(labels).int().sum()
+
+        self.optimizer.zero_grad()
+        (loss + probe_loss).backward()
+        var read: List[Tensor] = [loss, probe_loss, right]
+        read.extend(terms^)
+        self.optimizer.step(read)
+        return [t.item() for t in read]
+
+    def evaluate(self, data: Cifar10) raises -> Evaluation:
+        """Classifies images as they are, with the model's running
+        estimates.
+
+        Args:
+            data: The images, usually the test images.
+
+        Returns:
+            The accuracy and the loss.
+
+        Raises:
+            Error: If there are no images.
+        """
+        if len(data) == 0:
+            raise Error("evaluate: no images")
+        var right = 0.0
+        var loss = 0.0
+        var batches = 0
+        with eval_mode():
+            for start in range(0, len(data), self.config.batch_size):
+                var end = min(start + self.config.batch_size, len(data))
+                var batch = data.batch(start, end)
+                var x = batch.x.to(self.config.device)
+                var labels = batch.labels.to(self.config.device)
+                # The projector is not needed.
+                var scores = self.probe(self.model.backbone(x))
+                var l = scores.sparse_categorical_crossentropy(labels)
+                var r = scores.argmax(1).eq(labels).int().sum()
+                Tensor.realize_all([l, r])
+                loss += l.item()
+                right += r.item()
+                batches += 1
+        return Evaluation(
+            accuracy=100.0 * right / Float64(len(data)),
+            loss=loss / Float64(batches),
+        )
+
+    def state(self) raises -> StateDict:
+        """Collects all that changes during a run.
+
+        Returns:
+            The tensors: `model`, `linear_probe`, `optimizer`, `loss`, and
+            `epoch`.
+
+        Raises:
+            Error: If two tensors have the same name.
+        """
+        var out = StateDict()
+        out.add("model", self.model)
+        out.add("linear_probe", self.probe)
+        out.add("optimizer", self.optimizer)
+        out.add("loss", self.bcs)
+        out.add("epoch", self._epoch)
+        return out^
+
+    def save(self, path: String) raises:
+        """Writes a checkpoint.
+
+        Args:
+            path: The file, replaced if it exists.
+
+        Raises:
+            Error: If it cannot be written.
+        """
+        self.state().save(path)
+
+    def resume(mut self, path: String) raises:
+        """Continues from a checkpoint.
+
+        With the same settings, training goes on exactly as if it had not
+        stopped.
+
+        Args:
+            path: A file that `save()` wrote.
+
+        Raises:
+            Error: If it cannot be read, or is of another model.
+        """
+        self.state().load(path)
+        if self.epoch() > 0:
+            self.schedule.step(self.optimizer, self.epoch() - 1)
+
+    def run(mut self, train: Cifar10, test: Cifar10) raises:
+        """Trains for the remaining epochs, evaluating and saving after
+        each.
+
+        Args:
+            train: The training images.
+            test: The images to evaluate on.
+
+        Raises:
+            Error: If training fails or a file cannot be written.
+        """
+        var dir = self.config.out_dir
+        var logging = dir.byte_length() > 0
+        if logging:
+            makedirs(dir, exist_ok=True)
+        while self.epoch() < self.config.epochs:
+            var epoch = self.epoch()
+            var rate = self.optimizer.lr(0)
+            var t0 = perf_counter_ns()
+            var m = self.train_epoch(train)
+            var t1 = perf_counter_ns()
+            var e = self.evaluate(test)
+            var t2 = perf_counter_ns()
+            var seconds = Float64(t1 - t0) / 1e9
+            print(
+                (
+                    t"epoch {epoch}: loss {_fixed(m.loss, 4)}, probe"
+                    t" {_fixed(m.probe_accuracy, 2)}% on views,"
+                    t" {_fixed(e.accuracy, 2)}% on test images,"
+                    t" {_fixed(seconds, 1)} s +"
+                    t" {_fixed(Float64(t2 - t1) / 1e9, 1)} s to evaluate"
+                ),
+                flush=True,
+            )
+            if not logging:
+                continue
+            _log(String(t"{dir}/log.csv"), epoch, rate, m, e, seconds)
+            self.save(String(t"{dir}/latest.safetensors"))
+            var every = self.config.save_every
+            if every > 0 and epoch > 0 and epoch % every == 0:
+                self.save(String(t"{dir}/epoch_{epoch}.safetensors"))
+
+
+def _log(
+    path: String,
+    epoch: Int,
+    rate: Float64,
+    m: EpochMetrics,
+    e: Evaluation,
+    seconds: Float64,
+) raises:
+    """Appends a line to the table at `path`."""
+    var line = String()
+    if not exists(path):
+        line += "epoch,lr,loss,invariance"
+        if len(m.regularization) == 2:
+            line += ",variance,covariance"
+        else:
+            line += ",bcs"
+        line += ",probe_loss,probe_acc,test_loss,test_acc,seconds\n"
+    line += String(t"{epoch},{rate},{m.loss},{m.invariance}")
+    for r in m.regularization:
+        line += String(t",{r}")
+    line += String(t",{m.probe_loss},{m.probe_accuracy}")
+    line += String(t",{e.loss},{e.accuracy},{seconds}\n")
+    with open(path, "a") as f:
+        f.write(line)
+
+
+def _fixed(value: Float64, digits: Int) -> String:
+    """`value` with a fixed number of digits after the point."""
+    if not isfinite(value) or abs(value) > 1e12:
+        return String(value)
+    var scale = 10**digits
+    var n = Int(round(abs(value) * Float64(scale)))
+    var fraction = String(n % scale)
+    var sign = "-" if value < 0.0 and n > 0 else ""
+    return String(
+        sign,
+        n // scale,
+        ".",
+        "0" * (digits - fraction.byte_length()),
+        fraction,
+    )

@@ -1,0 +1,11 @@
+# pixi environments
+.pixi/*
+!.pixi/config.toml
+# CIFAR-10 and training runs
+/data/
+/runs/
+# build outputs
+/build/
+__pycache__/
+# commit message drafts
+/commit_msg.txt

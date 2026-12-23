@@ -1,0 +1,255 @@
+"""Training `image_jepa` on small made-up images: it learns, evaluates,
+and goes on from a checkpoint as if it had not stopped."""
+
+from std.os.path import exists
+from std.tempfile import TemporaryDirectory
+from std.testing import TestSuite, assert_equal, assert_raises, assert_true
+
+from minigrad import Device, Tensor, graph
+from mojepa.augment import Random
+from mojepa.cifar10 import Cifar10
+from mojepa.image_training import ImageConfig, ImageTrainer
+
+
+def _data(n: Int, seed: Int) raises -> Cifar10:
+    """Images of two classes: broad stripes across, or down."""
+    var random = Random(seed)
+    var images = List[UInt8](capacity=n * 3072)
+    var labels = List[UInt8](capacity=n)
+    for i in range(n):
+        var phase = random.below(12)
+        labels.append(UInt8(i % 2))
+        for c in range(3):
+            for y in range(32):
+                for x in range(32):
+                    var along = y if i % 2 == 0 else x
+                    var v = 60 + 130 * ((along + phase) // 6 % 2)
+                    images.append(UInt8(v + random.below(40) + 5 * c))
+    return Cifar10(images^, labels^)
+
+
+def _config(loss: String, epochs: Int) raises -> ImageConfig:
+    var c = ImageConfig()
+    c.set("loss.type", loss)
+    c.set("model.width", "4")
+    c.set("model.proj_hidden_dim", "32")
+    c.set("model.proj_output_dim", "32")
+    c.set("data.batch_size", "32")
+    c.set("optim.epochs", String(epochs))
+    c.set("optim.warmup_epochs", "0")
+    c.set("logging.log_every", "0")
+    c.set("meta.out_dir", "")
+    return c^
+
+
+def _snapshot(trainer: ImageTrainer) raises -> List[Float64]:
+    var out = List[Float64]()
+    for t in trainer.state().tensors:
+        out.extend(t.tolist())
+    return out^
+
+
+def test_learns() raises:
+    var train = _data(256, 1)
+    var test = _data(70, 2)  # the last batch is not full
+    var trainer = ImageTrainer(_config("vicreg", 6))
+    var first = trainer.train_epoch(train)
+    assert_equal(trainer.epoch(), 1)
+    # The views differ, or their embeddings would be the same.
+    assert_true(first.invariance > 1e-4)
+    var last = first.copy()
+    for _ in range(5):
+        last = trainer.train_epoch(train)
+    assert_true(last.loss < first.loss, String(t"{first.loss} {last.loss}"))
+    var e = trainer.evaluate(test)
+    assert_true(e.accuracy > 85.0, String(e.accuracy))
+    # The loss is the weighted sum of its terms.
+    var sum = (
+        last.invariance + last.regularization[0] + 80 * last.regularization[1]
+    )
+    assert_true(abs(sum - last.loss) < 1e-4 * last.loss)
+
+
+def test_evaluation_counts() raises:
+    var trainer = ImageTrainer(_config("vicreg", 1))
+    var data = _data(70, 3)
+    # A probe that always answers class 1.
+    _ = trainer.probe.classifier.weight.assign(
+        Tensor.zeros(10, 32).contiguous().realize()
+    )
+    var bias = List[Float64](length=10, fill=0.0)
+    bias[1] = 3.0
+    var b = trainer.probe.classifier.bias.value()
+    _ = b.assign(Tensor.from_list(bias, [10]))
+    var before = _snapshot(trainer)
+    # Whatever the mode, it uses the running estimates and keeps them.
+    Tensor.train(True)
+    assert_equal(trainer.evaluate(data).accuracy, 50.0)
+    assert_true(Tensor.training())
+    Tensor.train(False)
+    assert_equal(_snapshot(trainer), before)
+
+
+def test_every_epoch_has_its_own_order() raises:
+    var data = _data(40, 9)
+    var trainer = ImageTrainer(_config("vicreg", 2))
+    var first = trainer.batches(data)
+    assert_equal(len(first), 1)  # 8 images are left over
+    assert_equal(len(first[0]), 32)
+    _ = trainer.train_epoch(data)
+    assert_true(trainer.batches(data)[0] != first[0])
+
+
+def _check_resume(loss: String) raises:
+    var data = _data(96, 4)
+    with TemporaryDirectory() as dir:
+        var path = String(t"{dir}/checkpoint.safetensors")
+        var whole = ImageTrainer(_config(loss, 4))
+        for i in range(4):
+            if i == 2:
+                whole.save(path)
+            _ = whole.train_epoch(data)
+        var config = _config(loss, 4)
+        config.set("model.width", "4")
+        var rest = ImageTrainer(config)
+        rest.resume(path)
+        assert_equal(rest.epoch(), 2)
+        for _ in range(2):
+            _ = rest.train_epoch(data)
+        assert_equal(_snapshot(rest), _snapshot(whole))
+
+
+def test_resume_is_exact() raises:
+    _check_resume("vicreg")
+    _check_resume("bcs")
+
+
+def test_learning_rates_lag_as_upstream() raises:
+    var config = _config("vicreg", 5)
+    config.set("optim.warmup_epochs", "2")
+    var trainer = ImageTrainer(config)
+    var data = _data(32, 5)
+    var rates = List[Float64]()
+    for _ in range(4):
+        rates.append(trainer.optimizer.lr(0))
+        _ = trainer.train_epoch(data)
+    assert_equal(rates[0], 0.3)
+    assert_equal(rates[1], 3e-5)
+    assert_equal(rates[2], 0.3)
+    assert_equal(rates[3], 0.3)
+    assert_equal(trainer.optimizer.lr(1), trainer.optimizer.lr(0))
+
+
+def test_the_probe_does_not_train_the_model() raises:
+    var data = _data(32, 6)
+    var config = _config("vicreg", 2)
+    var a = ImageTrainer(config)
+    config.set("optim.probe_lr", "0.0")
+    var b = ImageTrainer(config)
+    # Different probes from the start.
+    _ = b.probe.classifier.weight.assign(
+        (b.probe.classifier.weight.detach() * 3.0).realize()
+    )
+    _ = a.train_epoch(data)
+    _ = b.train_epoch(data)
+    var pa = a.model.parameters()
+    var pb = b.model.parameters()
+    for i in range(len(pa)):
+        assert_equal(pa[i].tolist(), pb[i].tolist())
+
+
+def _has_gpu() -> Bool:
+    try:
+        _ = Tensor.ones(1).to("CUDA")
+        return True
+    except e:
+        print("skipped:", e)
+        return False
+
+
+def test_gpu_agrees() raises:
+    """Two steps and an evaluation on the GPU give the CPU's numbers, up to
+    rounding (a few more steps magnify it, as they do a change of 1e-7 in
+    the images), nothing falls back to the CPU, and a checkpoint moves
+    between devices."""
+    if not _has_gpu():
+        return
+    var train = _data(64, 1)
+    var test = _data(70, 2)
+    for loss in ["vicreg", "bcs"]:
+        var config = _config(String(loss), 3)
+        var cpu = ImageTrainer(config)
+        var a = cpu.train_epoch(train)
+        var at_cpu = cpu.evaluate(test)
+        config.set("meta.device", "cuda")
+        var staged = graph()[].stats.kernels_staged
+        var gpu = ImageTrainer(config)
+        for p in gpu.model.parameters():
+            assert_true(p.device() == Device.CUDA)
+        var b = gpu.train_epoch(train)
+        var at_gpu = gpu.evaluate(test)
+        assert_equal(graph()[].stats.kernels_staged, staged)
+        for pair in [
+            [b.loss, a.loss],
+            [b.invariance, a.invariance],
+            [b.probe_loss, a.probe_loss],
+            [at_gpu.loss, at_cpu.loss],
+        ]:
+            assert_true(
+                abs(pair[0] - pair[1]) <= 1e-3 * abs(pair[1]),
+                String(t"{loss}: GPU {pair[0]}, CPU {pair[1]}"),
+            )
+        with TemporaryDirectory() as dir:
+            var path = String(t"{dir}/x.safetensors")
+            gpu.save(path)
+            cpu.resume(path)
+            assert_equal(_snapshot(cpu), _snapshot(gpu))
+            var again = ImageTrainer(config)
+            again.resume(path)
+            assert_equal(_snapshot(again), _snapshot(gpu))
+            assert_equal(
+                again.train_epoch(train).loss, gpu.train_epoch(train).loss
+            )
+
+
+def test_run_writes_a_log_and_checkpoints() raises:
+    with TemporaryDirectory() as dir:
+        var config = _config("bcs", 3)
+        config.set("meta.out_dir", String(t"{dir}/a/b"))
+        config.set("logging.save_every", "2")
+        config.set("model.use_projector", "false")
+        var trainer = ImageTrainer(config)
+        trainer.run(_data(64, 7), _data(10, 8))
+        assert_equal(trainer.epoch(), 3)
+        assert_true(exists(String(t"{dir}/a/b/latest.safetensors")))
+        assert_true(exists(String(t"{dir}/a/b/epoch_2.safetensors")))
+        var log: String
+        with open(String(t"{dir}/a/b/log.csv"), "r") as f:
+            log = f.read()
+        var lines = log.splitlines()
+        assert_equal(len(lines), 4)
+        assert_true(lines[0].startswith("epoch,lr,loss,invariance,bcs,"))
+        for i in range(4):
+            assert_equal(len(lines[i].split(",")), 10)
+
+
+def test_errors() raises:
+    var c = ImageConfig()
+    with assert_raises(contains="no setting 'optim.lrr'"):
+        c.set("optim.lrr", "1")
+    with assert_raises(contains="not vicreg or bcs"):
+        c.set("loss.type", "simclr")
+    with assert_raises(contains="not positive"):
+        c.set("data.batch_size", "0")
+    var trainer = ImageTrainer(_config("vicreg", 1))
+    with assert_raises(contains="20 images for batches of 32"):
+        _ = trainer.train_epoch(_data(20, 1))
+    with assert_raises(contains="the loss is"):
+        # In the last layer: a rectifier would turn NaN into 0.
+        ref w = trainer.model.projector.value().fc3.weight
+        _ = w.assign((w.detach() / 0.0).contiguous().realize())
+        _ = trainer.train_epoch(_data(32, 1))
+
+
+def main() raises:
+    TestSuite.discover_tests[__functions_in_module()]().run()

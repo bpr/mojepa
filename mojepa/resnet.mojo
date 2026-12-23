@@ -1,0 +1,302 @@
+"""The ResNet-18 of eb_jepa's `image_jepa` (`mojepa.resnet`)."""
+
+from std.math import sqrt
+
+from minigrad import Tensor
+from minigrad.nn import BatchNorm, Conv2d, Module
+
+from .state import StateDict, Stateful, join
+
+
+struct Shortcut(Copyable, Module, Stateful):
+    """The 1 x 1 convolution and normalization that fit a block's input to
+    its output when their shapes differ."""
+
+    var conv: Conv2d
+    """The convolution, without a bias."""
+    var norm: BatchNorm
+    """Its normalization."""
+
+    def __init__(
+        out self, in_channels: Int, out_channels: Int, stride: Int
+    ) raises:
+        """Draws the weights as `BasicBlock` does.
+
+        Args:
+            in_channels: The channels of the input.
+            out_channels: The channels of the output.
+            stride: The factor by which height and width shrink.
+
+        Raises:
+            Error: If the layers cannot be allocated.
+        """
+        self.conv = _conv(in_channels, out_channels, 1, stride)
+        self.norm = BatchNorm(out_channels)
+
+    def __call__(self, x: Tensor) raises -> Tensor:
+        """Applies the layers.
+
+        Args:
+            x: The input, `(N, in_channels, H, W)`.
+
+        Returns:
+            The output, `(N, out_channels, H / stride, W / stride)`,
+            rounded up.
+
+        Raises:
+            Error: If the shape of `x` does not fit.
+        """
+        return self.norm(self.conv(x))
+
+    def parameters(self) -> List[Tensor]:
+        """Lists the tensors for an optimizer.
+
+        Returns:
+            The parameters, and the normalization's running estimates.
+        """
+        var out = self.conv.parameters()
+        out.extend(self.norm.parameters())
+        return out^
+
+    def add_state(self, prefix: String, mut state: StateDict) raises:
+        """Adds the tensors under torchvision's names, `0` and `1`.
+
+        Args:
+            prefix: The start of the names.
+            state: The dictionary to add to.
+
+        Raises:
+            Error: If a name is taken.
+        """
+        state.add(join(prefix, "0"), self.conv)
+        state.add(join(prefix, "1"), self.norm)
+
+
+struct BasicBlock(Copyable, Module, Stateful):
+    """Two 3 x 3 convolutions, normalized, added to the block's input."""
+
+    var conv1: Conv2d
+    """The first convolution, which applies the stride."""
+    var bn1: BatchNorm
+    """The normalization after it."""
+    var conv2: Conv2d
+    """The second convolution."""
+    var bn2: BatchNorm
+    """The normalization after it."""
+    var downsample: Optional[Shortcut]
+    """What the input passes through before it is added, or `None` if it
+    already has the shape of the output."""
+
+    def __init__(
+        out self, in_channels: Int, out_channels: Int, stride: Int = 1
+    ) raises:
+        """Draws the convolutions as torchvision does: normal, with
+        variance `2 / (out_channels * kernel_size**2)`.
+
+        Args:
+            in_channels: The channels of the input.
+            out_channels: The channels of the output.
+            stride: The factor by which height and width shrink.
+
+        Raises:
+            Error: If the layers cannot be allocated.
+        """
+        self.conv1 = _conv(in_channels, out_channels, 3, stride)
+        self.bn1 = BatchNorm(out_channels)
+        self.conv2 = _conv(out_channels, out_channels, 3, 1)
+        self.bn2 = BatchNorm(out_channels)
+        self.downsample = None
+        if stride != 1 or in_channels != out_channels:
+            self.downsample = Shortcut(in_channels, out_channels, stride)
+
+    def __call__(self, x: Tensor) raises -> Tensor:
+        """Applies the block.
+
+        Args:
+            x: The input, `(N, in_channels, H, W)`.
+
+        Returns:
+            The output, `(N, out_channels, H / stride, W / stride)`,
+            rounded up.
+
+        Raises:
+            Error: If the shape of `x` does not fit.
+        """
+        var h = self.bn1(self.conv1(x)).relu()
+        h = self.bn2(self.conv2(h))
+        if case .some(shortcut) = self.downsample:
+            return (h + shortcut(x)).relu()
+        return (h + x).relu()
+
+    def parameters(self) -> List[Tensor]:
+        """Lists the tensors for an optimizer.
+
+        Returns:
+            The parameters, and the normalizations' running estimates.
+        """
+        var out = self.conv1.parameters()
+        out.extend(self.bn1.parameters())
+        out.extend(self.conv2.parameters())
+        out.extend(self.bn2.parameters())
+        if case .some(shortcut) = self.downsample:
+            out.extend(shortcut.parameters())
+        return out^
+
+    def add_state(self, prefix: String, mut state: StateDict) raises:
+        """Adds the tensors under torchvision's names.
+
+        Args:
+            prefix: The start of the names.
+            state: The dictionary to add to.
+
+        Raises:
+            Error: If a name is taken.
+        """
+        state.add(join(prefix, "conv1"), self.conv1)
+        state.add(join(prefix, "bn1"), self.bn1)
+        state.add(join(prefix, "conv2"), self.conv2)
+        state.add(join(prefix, "bn2"), self.bn2)
+        if case .some(shortcut) = self.downsample:
+            state.add(join(prefix, "downsample"), shortcut)
+
+
+struct ResNet18(Backbone, Copyable):
+    """ResNet-18 ([He et al.](https://arxiv.org/abs/1512.03385)) for small
+    images, without its classifier.
+
+    This is torchvision's `resnet18` with eb_jepa's changes for CIFAR-10:
+    the first convolution is 3 x 3 with stride 1 and padding 2 (so a 32 x
+    32 image becomes 34 x 34), and no pooling follows it.
+    """
+
+    var conv1: Conv2d
+    """The first convolution."""
+    var bn1: BatchNorm
+    """The normalization after it."""
+    var blocks: List[BasicBlock]
+    """The eight blocks: torchvision's `layer1` to `layer4`, two each."""
+
+    def __init__(out self, in_channels: Int = 3, width: Int = 64) raises:
+        """Draws the weights as torchvision and eb_jepa do.
+
+        Args:
+            in_channels: The channels of the images.
+            width: The channels of the first of the four stages; each
+                later one has twice as many as the one before.
+
+        Raises:
+            Error: If the layers cannot be allocated.
+        """
+        self.conv1 = Conv2d(in_channels, width, 3, padding=2, bias=False)
+        self.bn1 = BatchNorm(width)
+        var blocks = List[BasicBlock](capacity=8)
+        var channels = width
+        for stage in range(4):
+            var wider = width << stage
+            blocks.append(BasicBlock(channels, wider, 1 if stage == 0 else 2))
+            blocks.append(BasicBlock(wider, wider))
+            channels = wider
+        self.blocks = blocks^
+
+    def features_dim(self) -> Int:
+        """Tells the size of a feature vector.
+
+        Returns:
+            Eight times the width: 512 by default.
+        """
+        return 8 * self.conv1.weight.shape()[0]
+
+    def __call__(self, x: Tensor) raises -> Tensor:
+        """Computes the features of images.
+
+        Args:
+            x: The images, `(N, in_channels, H, W)`.
+
+        Returns:
+            The features, `(N, features_dim())`: the last block's output,
+            averaged over height and width.
+
+        Raises:
+            Error: If the shape of `x` does not fit.
+        """
+        var h = self.bn1(self.conv1(x)).relu()
+        for block in self.blocks:
+            h = block(h)
+        return h.mean(2, 3)
+
+    def parameters(self) -> List[Tensor]:
+        """Lists the tensors for an optimizer.
+
+        Returns:
+            The parameters, and the normalizations' running estimates.
+        """
+        var out = self.conv1.parameters()
+        out.extend(self.bn1.parameters())
+        for block in self.blocks:
+            out.extend(block.parameters())
+        return out^
+
+    def add_state(self, prefix: String, mut state: StateDict) raises:
+        """Adds the tensors under eb_jepa's names: torchvision's, within
+        `backbone`.
+
+        Args:
+            prefix: The start of the names.
+            state: The dictionary to add to.
+
+        Raises:
+            Error: If a name is taken.
+        """
+        var inner = join(prefix, "backbone")
+        state.add(join(inner, "conv1"), self.conv1)
+        state.add(join(inner, "bn1"), self.bn1)
+        for i in range(len(self.blocks)):
+            var name = String(t"layer{i // 2 + 1}.{i % 2}")
+            state.add(join(inner, name), self.blocks[i])
+
+
+trait Backbone(Module, Stateful):
+    """A network from images to one feature vector each."""
+
+    def features_dim(self) -> Int:
+        """Tells the size of a feature vector.
+
+        Returns:
+            The number of features.
+        """
+        ...
+
+    def __call__(self, x: Tensor) raises -> Tensor:
+        """Computes the features of images.
+
+        Args:
+            x: The images, `(N, C, H, W)`.
+
+        Returns:
+            The features, `(N, features_dim())`.
+
+        Raises:
+            Error: If the shape of `x` does not fit.
+        """
+        ...
+
+
+def _conv(
+    in_channels: Int, out_channels: Int, kernel_size: Int, stride: Int
+) raises -> Conv2d:
+    """A convolution that keeps height and width but for its stride, with
+    PyTorch's `kaiming_normal_(mode="fan_out", nonlinearity="relu")`."""
+    var conv = Conv2d(
+        in_channels,
+        out_channels,
+        kernel_size,
+        stride=stride,
+        padding=kernel_size // 2,
+        bias=False,
+    )
+    var fan_out = out_channels * kernel_size * kernel_size
+    var std = sqrt(2.0 / Float64(fan_out))
+    conv.weight = (
+        (Tensor.randn(conv.weight.shape()) * std).contiguous().realize()
+    )
+    return conv^

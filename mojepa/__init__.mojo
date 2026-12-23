@@ -1,0 +1,29 @@
+"""Energy-based JEPA models in Mojo (`mojepa`).
+
+A port of [eb_jepa](https://github.com/facebookresearch/eb_jepa) from
+PyTorch. [minigrad](https://github.com/bpr/minigrad) supplies tensors,
+automatic differentiation, and the common layers; this package adds what
+eb_jepa needs from PyTorch beyond that, computing what PyTorch computes.
+
+Like minigrad, everything is lazy: operations build a graph, and values
+are computed when read, or by an optimizer's `step()`.
+"""
+
+from .cifar10 import Cifar10
+from .functional import (
+    adaptive_avg_pool2d,
+    binary_cross_entropy,
+    conv_transpose2d,
+    erf,
+    gelu,
+    interpolate_bilinear,
+    max_pool2d,
+    mse_loss,
+)
+from .image_jepa import ImageEmbedding, ImageSSL, Projector
+from .image_training import ImageConfig, ImageTrainer, LinearProbe
+from .losses import BCS, BCSTerms, VICRegLoss, VICRegTerms
+from .modes import eval_mode, no_grad
+from .rearrange import rearrange
+from .resnet import Backbone, ResNet18
+from .state import StateDict, Stateful

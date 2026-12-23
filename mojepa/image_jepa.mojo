@@ -1,0 +1,191 @@
+"""The model of eb_jepa's `image_jepa` example (`mojepa.image_jepa`).
+
+A backbone turns an image into features, which are what training is for. A
+projector maps them to the embeddings that the losses compare, and is
+dropped afterwards.
+
+```mojo
+var model = ImageSSL(ResNet18())
+var opt = LARS([ParamGroup(model.parameters(), 0.3, 1e-4)])
+...
+opt.zero_grad()
+var terms = VICRegLoss(cov_coeff=80.0)(
+    model(view1).projections, model(view2).projections
+)
+terms.loss.backward()
+opt.step([terms.loss])
+```
+"""
+
+from minigrad import Tensor
+from minigrad.nn import BatchNorm, Linear, Module, collect
+
+from .resnet import Backbone
+from .state import StateDict, Stateful, join
+
+
+struct Projector(Copyable, Module, Stateful):
+    """Three linear layers, the first two normalized and rectified."""
+
+    var fc1: Linear
+    """The first layer."""
+    var bn1: BatchNorm
+    """The normalization after it."""
+    var fc2: Linear
+    """The second layer."""
+    var bn2: BatchNorm
+    """The normalization after it."""
+    var fc3: Linear
+    """The last layer."""
+
+    def __init__(
+        out self, in_features: Int, hidden: Int, out_features: Int
+    ) raises:
+        """Draws the weights and biases as PyTorch does.
+
+        Args:
+            in_features: The size of the features.
+            hidden: The size between the layers.
+            out_features: The size of the embeddings.
+
+        Raises:
+            Error: If the layers cannot be allocated.
+        """
+        self.fc1 = Linear(in_features, hidden)
+        self.bn1 = BatchNorm(hidden)
+        self.fc2 = Linear(hidden, hidden)
+        self.bn2 = BatchNorm(hidden)
+        self.fc3 = Linear(hidden, out_features)
+
+    def __call__(self, x: Tensor) raises -> Tensor:
+        """Applies the layers.
+
+        Args:
+            x: The features, `(N, in_features)`.
+
+        Returns:
+            The embeddings, `(N, out_features)`.
+
+        Raises:
+            Error: If the shape of `x` does not fit.
+        """
+        var h = self.bn1(self.fc1(x)).relu()
+        h = self.bn2(self.fc2(h)).relu()
+        return self.fc3(h)
+
+    def parameters(self) -> List[Tensor]:
+        """Lists the tensors for an optimizer.
+
+        Returns:
+            The parameters, and the normalizations' running estimates.
+        """
+        return collect(self.fc1, self.bn1, self.fc2, self.bn2, self.fc3)
+
+    def add_state(self, prefix: String, mut state: StateDict) raises:
+        """Adds the tensors, named by position as in PyTorch's
+        `Sequential`, which counts the rectifiers.
+
+        Args:
+            prefix: The start of the names.
+            state: The dictionary to add to.
+
+        Raises:
+            Error: If a name is taken.
+        """
+        state.add(join(prefix, "0"), self.fc1)
+        state.add(join(prefix, "1"), self.bn1)
+        state.add(join(prefix, "3"), self.fc2)
+        state.add(join(prefix, "4"), self.bn2)
+        state.add(join(prefix, "6"), self.fc3)
+
+
+@fieldwise_init
+struct ImageEmbedding(Copyable):
+    """What `ImageSSL` computes for a batch of images."""
+
+    var features: Tensor
+    """The backbone's output, `(N, features_dim())`."""
+    var projections: Tensor
+    """The projector's output, for the loss."""
+
+
+struct ImageSSL[B: Backbone & Movable & Deinitable](Module, Movable, Stateful):
+    """A backbone and its projector.
+
+    Parameters:
+        B: The type of the backbone.
+    """
+
+    var backbone: Self.B
+    """The network to be trained."""
+    var projector: Optional[Projector]
+    """The projector, or `None` to compare the features themselves."""
+
+    def __init__(
+        out self,
+        var backbone: Self.B,
+        proj_hidden_dim: Int = 2048,
+        proj_output_dim: Int = 2048,
+        *,
+        use_projector: Bool = True,
+    ) raises:
+        """Creates a projector for a backbone.
+
+        Args:
+            backbone: The backbone.
+            proj_hidden_dim: The size between the projector's layers.
+            proj_output_dim: The size of the embeddings.
+            use_projector: Whether to have a projector at all.
+
+        Raises:
+            Error: If the projector cannot be allocated.
+        """
+        self.projector = None
+        if use_projector:
+            self.projector = Projector(
+                backbone.features_dim(), proj_hidden_dim, proj_output_dim
+            )
+        self.backbone = backbone^
+
+    def __call__(self, x: Tensor) raises -> ImageEmbedding:
+        """Embeds images.
+
+        Args:
+            x: The images, `(N, C, H, W)`.
+
+        Returns:
+            The features and their projections, the same tensor if there
+            is no projector.
+
+        Raises:
+            Error: If the shape of `x` does not fit.
+        """
+        var features = self.backbone(x)
+        if case .some(projector) = self.projector:
+            return ImageEmbedding(features, projector(features))
+        return ImageEmbedding(features, features)
+
+    def parameters(self) -> List[Tensor]:
+        """Lists the tensors for an optimizer.
+
+        Returns:
+            The parameters, and the normalizations' running estimates.
+        """
+        var out = self.backbone.parameters()
+        if case .some(projector) = self.projector:
+            out.extend(projector.parameters())
+        return out^
+
+    def add_state(self, prefix: String, mut state: StateDict) raises:
+        """Adds the tensors under `backbone` and `projector`.
+
+        Args:
+            prefix: The start of the names.
+            state: The dictionary to add to.
+
+        Raises:
+            Error: If a name is taken.
+        """
+        state.add(join(prefix, "backbone"), self.backbone)
+        if case .some(projector) = self.projector:
+            state.add(join(prefix, "projector"), projector)

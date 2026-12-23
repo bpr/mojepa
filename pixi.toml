@@ -1,0 +1,19 @@
+[workspace]
+authors = ["Brian Rogoff <brogoff@gmail.com>"]
+channels = ['https://conda.modular.com/max-nightly', 'conda-forge']
+name = "mojepa"
+platforms = ['linux-64']
+version = "0.1.0"
+
+[tasks]
+# `pixi run test [FILES]`: every tests/test_*.mojo, or the given files.
+# minigrad is used from its checkout, ../minigrad.
+test = "bash tests/run_all.sh"
+format = "mojo format mojepa tests examples"
+# e.g. `pixi run image-jepa optim.epochs=100`; see examples/image_jepa.mojo
+image-jepa = "mojo run -I . -I ../minigrad examples/image_jepa.mojo"
+# What PyTorch computes, for the tests (needs uv, which fetches PyTorch)
+fixtures = "uv run tools/gen_torch_fixtures.py"
+
+[dependencies]
+mojo = ">=1.4.0.dev2026122205,<2"
