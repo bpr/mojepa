@@ -29,6 +29,8 @@ pixi run format                      # mojo format
 pixi run fixtures                    # PyTorch's values again (needs uv)
 tools/get_cifar10.sh                 # CIFAR-10, into data/
 pixi run image-jepa [SETTING=VALUE ...]   # train; see README.md
+tools/get_moving_mnist.sh            # Moving MNIST (820 MB), into data/
+pixi run video-jepa [SETTING=VALUE ...]   # train; see README.md
 ```
 
 A program is run against both source trees:
@@ -62,11 +64,11 @@ CUDA_VISIBLE_DEVICES=-1 ...          # hide the GPU
 | Path | Contents |
 |---|---|
 | `mojepa/` | The package; `README.md` has a table of its modules |
-| `examples/image_jepa.mojo` | The training program |
+| `examples/image_jepa.mojo`, `examples/video_jepa.mojo` | The training programs |
 | `tests/` | One `test_*.mojo` per area; `fixtures.mojo` reads PyTorch's values |
 | `tests/data/torch.safetensors` | **Generated** by `tools/gen_torch_fixtures.py` |
-| `tools/` | The fixture generator, and the CIFAR-10 download |
-| `data/`, `runs/`, `build/` | CIFAR-10, checkpoints and logs, binaries: not in git |
+| `tools/` | The fixture generator, and the downloads of the datasets |
+| `data/`, `runs/`, `build/` | Datasets, checkpoints and logs, binaries: not in git |
 
 ## Conventions and traps
 
@@ -119,6 +121,9 @@ CUDA_VISIBLE_DEVICES=-1 ...          # hide the GPU
 - A step of the default configuration (batch 256) needs about 9 GB of
   memory, on the CPU or the GPU. Check what is free, and cap the process:
   `systemd-run --user --scope -p MemoryMax=11G -p MemorySwapMax=0 ...`.
+- A step of `video_jepa` needs about 1.8 GB for each clip of the batch, so
+  its default batch of 64 fits no machine here: always set
+  `data.batch_size`.
 - **Don't train on a GPU that also drives a display.** On 2026-12-22 a
   full run on an RTX 5070 Ti (driver 595.104.02) ended in Xid 8, "GPU is
   probably locked", after 24 minutes; resumed, the same error hit the

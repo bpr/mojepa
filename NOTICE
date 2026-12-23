@@ -17,6 +17,13 @@ changed as README.md's "Differences from PyTorch" describes:
     mojepa/resnet.mojo, mojepa/vit.mojo, mojepa/image_jepa.mojo,
     mojepa/image_training.mojo, examples/image_jepa.mojo
                                 examples/image_jepa/
+    mojepa/video_jepa.mojo      eb_jepa/jepa.py, eb_jepa/image_decoder.py,
+                                and eb_jepa/architectures.py
+    mojepa/unet.mojo            eb_jepa/architectures.py, as are ResNet5
+                                and its blocks in mojepa/resnet.mojo
+    mojepa/moving_mnist.mojo    eb_jepa/datasets/moving_mnist.py
+    mojepa/video_training.mojo, examples/video_jepa.mojo
+                                examples/video_jepa/
     mojepa/augment.mojo         the choice of transforms in
                                 examples/image_jepa/dataset.py
 

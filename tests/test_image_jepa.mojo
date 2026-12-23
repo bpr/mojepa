@@ -4,42 +4,10 @@ training run. The networks are narrow, to keep the fixtures small."""
 from std.math import sqrt
 from std.testing import TestSuite, assert_equal, assert_raises, assert_true
 
-from fixtures import Case
+from fixtures import Case, check_state, near, prepare
 from minigrad import Tensor, graph
 from mojepa import ImageSSL, ResNet18, StateDict, VICRegLoss, eval_mode
 from mojepa.optim import LARS, ParamGroup
-
-
-def _prepare(c: Case, state: StateDict) raises:
-    """Gives a model PyTorch's parameters, and turns on gradients."""
-    c.fill(state)
-    for t in state.tensors:
-        if t.cell[].requires_grad == -1:
-            _ = t.requires_grad_()
-
-
-def _near(c: Case, got: Tensor, key: String) raises:
-    """Checks a gradient to 3e-5 of its largest entry.
-
-    A gradient that passed through the whole network has that much
-    rounding error in every entry, small ones included: PyTorch's own
-    differ from its `float64` ones by up to 1e-5.
-    """
-    var largest = c[key].abs().max().item()
-    # Biases before a normalization have a gradient of 0, up to rounding.
-    c.close(got, key, 5e-5 + 3e-5 * largest)
-
-
-def _check_state(c: Case, state: StateDict) raises:
-    """Checks the gradient of every parameter, and every running
-    estimate."""
-    for i in range(len(state)):
-        ref name = state.names[i]
-        ref t = state.tensors[i]
-        if t.requires_grad():
-            _near(c, t.grad(), String(t"dp.{name}"))
-        else:
-            c.close(t, String(t"after.{name}"), 1e-6)
 
 
 def test_resnet18() raises:
@@ -49,11 +17,11 @@ def test_resnet18() raises:
     assert_equal(m.features_dim(), 32)
     var state = StateDict()
     state.add("", m)
-    _prepare(c, state)
+    prepare(c, state)
     var x = c.input("x0")
     c.backward(m(x), 5e-6)
-    _near(c, x.grad(), "d_x0")
-    _check_state(c, state)
+    near(c, x.grad(), "d_x0")
+    check_state(c, state)
     with eval_mode():
         c.close(m(c["x0"]), "eval", 5e-6)
 
@@ -64,14 +32,14 @@ def test_image_ssl_with_two_views() raises:
     var m = ImageSSL(ResNet18(width=4), 24, 16)
     var state = StateDict()
     state.add("", m)
-    _prepare(c, state)
+    prepare(c, state)
     var a = c.input("x0")
     var b = c.input("x1")
     var y = Tensor.cat([m(a).projections, m(b).projections], 0)
     c.backward(y, 1e-5)
-    _near(c, a.grad(), "d_x0")
-    _near(c, b.grad(), "d_x1")
-    _check_state(c, state)
+    near(c, a.grad(), "d_x0")
+    near(c, b.grad(), "d_x1")
+    check_state(c, state)
 
 
 def test_without_projector() raises:

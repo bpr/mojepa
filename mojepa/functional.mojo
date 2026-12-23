@@ -10,6 +10,8 @@ from std.utils.numerics import inf
 
 from minigrad import Tensor
 
+from .rearrange import rearrange
+
 # ---- activations
 
 
@@ -201,6 +203,28 @@ def interpolate_bilinear(x: Tensor, height: Int, width: Int) raises -> Tensor:
     if h == height and w == width:
         return x
     return _resample(x, _hats(h, height), _hats(w, width))
+
+
+def per_frame[
+    F: def(Tensor) raises -> Tensor
+](f: F, x: Tensor) raises -> Tensor:
+    """Applies a function of images to every frame of some videos.
+
+    Parameters:
+        F: The type of the function.
+
+    Args:
+        f: The function, from `(N, C, H, W)` to `(N, C', H', W')`.
+        x: The videos, `(B, C, T, H, W)`.
+
+    Returns:
+        A tensor of shape `(B, C', T, H', W')`.
+
+    Raises:
+        Error: If `x` does not have 5 dimensions, or `f` raises.
+    """
+    var y = f(rearrange(x, "b c t h w -> (b t) c h w"))
+    return rearrange(y, "(b t) c h w -> b c t h w", {"b": x.shape()[0]})
 
 
 def _pad_last_two(ndim: Int, before: Int, after: Int) -> List[Int]:

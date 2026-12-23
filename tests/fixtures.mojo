@@ -62,3 +62,35 @@ def assert_close(
         # Written so that a NaN fails.
         if not (abs(a[i] - b[i]) <= atol + 1e-5 * abs(b[i])):
             raise Error(t"{what}[{i}]: got {a[i]}, PyTorch has {b[i]}")
+
+
+def prepare(c: Case, state: StateDict) raises:
+    """Gives a model PyTorch's parameters, and turns on gradients."""
+    c.fill(state)
+    for t in state.tensors:
+        if t.cell[].requires_grad == -1:
+            _ = t.requires_grad_()
+
+
+def near(c: Case, got: Tensor, key: String) raises:
+    """Checks a gradient to 3e-5 of its largest entry.
+
+    A gradient that passed through the whole network has that much
+    rounding error in every entry, small ones included: PyTorch's own
+    differ from its `float64` ones by up to 1e-5.
+    """
+    var largest = c[key].abs().max().item()
+    # Biases before a normalization have a gradient of 0, up to rounding.
+    c.close(got, key, 5e-5 + 3e-5 * largest)
+
+
+def check_state(c: Case, state: StateDict) raises:
+    """Checks the gradient of every parameter, and every running
+    estimate."""
+    for i in range(len(state)):
+        ref name = state.names[i]
+        ref t = state.tensors[i]
+        if t.requires_grad():
+            near(c, t.grad(), String(t"dp.{name}"))
+        else:
+            c.close(t, String(t"after.{name}"), 1e-6)

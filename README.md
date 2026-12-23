@@ -2,9 +2,9 @@
 
 A port of [eb_jepa](https://github.com/facebookresearch/eb_jepa)
 (energy-based joint-embedding predictive architectures) from PyTorch to
-Mojo. Early: the layer that replaces PyTorch is here, and `image_jepa`
-with its ResNet-18 and vision transformers, on the CPU or an NVIDIA GPU
-(the transformers have not been run on a GPU yet).
+Mojo. Early: the layer that replaces PyTorch is here, `image_jepa` with
+its ResNet-18 and vision transformers, and `video_jepa`, on the CPU or an
+NVIDIA GPU (only `image_jepa` with ResNet-18 has been run on a GPU yet).
 
 ## Layout
 
@@ -17,13 +17,18 @@ this one (`../minigrad`). mojepa adds what eb_jepa needs beyond it:
 |---|---|
 | `mojepa/functional.mojo` | `erf`, exact `gelu`, losses, padded max pooling, adaptive average pooling, bilinear resizing, transposed convolution |
 | `mojepa/nn.mojo` | `ConvTranspose2d`, `GRU`, `MultiheadAttention`, eb_jepa's weight initialization |
-| `mojepa/losses.mojo` | `VICRegLoss`, and `BCS`, eb_jepa's SIGReg |
-| `mojepa/resnet.mojo` | `ResNet18`, for 32 x 32 images |
+| `mojepa/losses.mojo` | `VICRegLoss`, `BCS` (eb_jepa's SIGReg), and `VCLoss`, for video |
+| `mojepa/resnet.mojo` | `ResNet18`, for 32 x 32 images, and `ResNet5`, for frames of video |
+| `mojepa/unet.mojo` | `ResUNet`, the predictor of `video_jepa` |
 | `mojepa/vit.mojo` | `VisionTransformer`, torchvision's, and eb_jepa's sizes `vit_s` and `vit_b` |
 | `mojepa/image_jepa.mojo` | `ImageSSL`: a backbone and its projector |
+| `mojepa/video_jepa.mojo` | `VideoJEPA`, and the `ImageDecoder` and `DetHead` that show what it learns |
 | `mojepa/augment.mojo` | random views of images, equal to Pillow's pixel by pixel |
 | `mojepa/cifar10.mojo` | CIFAR-10, and batches of it |
+| `mojepa/moving_mnist.mojo` | Moving MNIST: clips, and maps of where their digits are |
+| `mojepa/metrics.mojo` | `average_precision`, scikit-learn's |
 | `mojepa/image_training.mojo` | `ImageTrainer`: the training loop, linear probe, evaluation, and checkpoints |
+| `mojepa/video_training.mojo` | `VideoTrainer`: the same for `video_jepa` |
 | `mojepa/optim.mojo` | `AdamW`, `SGD`, and `LARS` with parameter groups, `clip_grad_norm` |
 | `mojepa/schedulers.mojo` | eb_jepa's two warmup and cosine schedules |
 | `mojepa/state.mojo` | `StateDict`: PyTorch's tensor names, safetensors checkpoints |
@@ -62,6 +67,31 @@ pixi run image-jepa model.type=vit_s data.batch_size=512 \
 By its use at smaller batches on the CPU, ViT-S needs 7 to 8 GB of memory
 at this batch size.
 
+## Training video_jepa
+
+```sh
+tools/get_moving_mnist.sh                              # 820 MB, into data/
+pixi run video-jepa data.batch_size=4                  # eb_jepa's default.yaml
+pixi run video-jepa data.batch_size=4 model.steps=2    # or other settings
+pixi run video-jepa data.batch_size=4 meta.load_model=true  # go on
+```
+
+The model learns to predict the representations of a video's next frames.
+A detection head, which does not train it, finds the digits in them: the
+mean average precision (`mAP`) on *predicted* frames, 1 to 7 steps ahead,
+is the measure of how well it sees the future. The log and checkpoints go
+to `runs/video_jepa`.
+
+**Choose the batch size by memory.** The encoder keeps every frame at 64 x
+64, and a step takes about 1.8 GB for each clip of the batch: 1.9 GB at 1,
+3.6 GB at 2, and 7.1 GB at 4, measured on the CPU. eb_jepa's default of 64
+would take over 100 GB (PyTorch, at 4.1 GB for a batch of 4, some 60 GB).
+Smaller batches are not the same experiment. On 8 cores a step takes about
+half a second per clip, so an epoch of all 18,000 clips takes 2 to 3 hours;
+`data.train_limit` and `data.val_limit` shorten it.
+
+No full training run has been made yet.
+
 ## Developing
 
 ```sh
@@ -87,6 +117,16 @@ a case to `tools/gen_torch_fixtures.py`.
   PyTorch's. Its step count can be saved in a checkpoint; eb_jepa's is not.
 - `relu()` of NaN is 0, as in tinygrad, where PyTorch's is NaN: a network
   that has diverged may not show it in its loss.
+- `video_jepa`'s validation videos and their order are eb_jepa's (NumPy's
+  permutation), but the order of training clips is not.
+- eb_jepa's `ImageDecoder` ignores the size of the representation it is
+  given and always expects 16 channels. Here it takes any `model.dstc`.
+- `video_jepa`'s checkpoints hold the decoder and the detection head too;
+  eb_jepa's resume starts these anew. Its log has an epoch's averages, not
+  the values of the last step, and it writes no videos.
+- `VideoJEPA.unroll` predicts from the encoder's representations of all
+  frames, eb_jepa's `parallel` mode, which is what `video_jepa` trains
+  with. The `autoregressive` mode is not here yet.
 - Random views use a generator of their own, seeded by the run, the epoch,
   and the image, so they are not those of a PyTorch run.
 - Settings are given as `name=value` with eb_jepa's names; there are no
@@ -103,8 +143,11 @@ a case to `tools/gen_torch_fixtures.py`.
 
 1. The first full training run of `image_jepa`, on the GPU.
 2. A training run with a ViT backbone.
-3. `video_jepa` and `ac_video_jepa`: the temporal and inverse-dynamics
-   losses, ResUNet and GRU predictors, Impala, rollouts, and planning.
+3. A training run of `video_jepa`, and less memory per clip: minigrad's
+   batch normalization keeps two copies of the activations where PyTorch
+   keeps one, and padded convolutions keep a padded copy of their input.
+4. `ac_video_jepa`: actions, the temporal and inverse-dynamics losses, the
+   GRU predictor, Impala, autoregressive rollouts, and planning.
 
 ## License
 

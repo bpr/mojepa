@@ -146,6 +146,46 @@ struct VICRegLoss(Copyable):
         return VICRegTerms(loss, invariance, variance, covariance)
 
 
+@fieldwise_init
+struct VCTerms(Copyable):
+    """The value of `VCLoss` and what it is made of, all scalars."""
+
+    var loss: Tensor
+    """The weighted sum, to minimize."""
+    var variance: Tensor
+    """`hinge_std_loss()` of the embeddings."""
+    var covariance: Tensor
+    """`covariance_loss()` of the embeddings."""
+
+
+@fieldwise_init
+struct VCLoss(Copyable):
+    """VICReg's two terms against collapse, for one set of embeddings:
+    `std_coeff * variance + cov_coeff * covariance`."""
+
+    var std_coeff: Float64
+    """The weight of the variance term."""
+    var cov_coeff: Float64
+    """The weight of the covariance term."""
+
+    def __call__(self, z: Tensor) raises -> VCTerms:
+        """Computes the loss.
+
+        Args:
+            z: The embeddings, `(N, D)`.
+
+        Returns:
+            The loss and its terms.
+
+        Raises:
+            Error: If `N` or `D` is less than 2.
+        """
+        var variance = hinge_std_loss(z)
+        var covariance = covariance_loss(z)
+        var loss = variance * self.std_coeff + covariance * self.cov_coeff
+        return VCTerms(loss, variance, covariance)
+
+
 # ---- SIGReg
 
 

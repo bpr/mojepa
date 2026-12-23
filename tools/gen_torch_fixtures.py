@@ -1,6 +1,6 @@
 # /// script
 # requires-python = "==3.12.*"
-# dependencies = ["torch==2.6.0", "torchvision==0.21.0", "pillow==11.0.0", "numpy", "safetensors", "einops"]
+# dependencies = ["torch==2.6.0", "torchvision==0.21.0", "pillow==11.0.0", "numpy", "safetensors", "einops", "opencv-python-headless==4.10.0.84", "scikit-learn==1.5.2"]
 # [[tool.uv.index]]
 # name = "pytorch-cpu"
 # url = "https://download.pytorch.org/whl/cpu"
@@ -386,6 +386,180 @@ def vit():
     module("vit", m, torch.randn(3, 3, 12, 12))
 
 
+# ---- eb_jepa's video_jepa, from eb_jepa/architectures.py, jepa.py,
+# image_decoder.py, and datasets/moving_mnist.py (Apache-2.0, Meta
+# Platforms), with 4-dimensional networks called through `frames()`.
+
+
+def frames(net, x):
+    y = net(rearrange(x, "b c t h w -> (b t) c h w"))
+    return rearrange(y, "(b t) c h w -> b c t h w", b=x.shape[0])
+
+
+class ResidualBlock(nn.Module):
+    def __init__(self, i, o, stride=1):
+        super().__init__()
+        self.conv1 = nn.Conv2d(i, o, 3, stride, 1, bias=False)
+        self.bn1 = nn.BatchNorm2d(o)
+        self.conv2 = nn.Conv2d(o, o, 3, 1, 1, bias=False)
+        self.bn2 = nn.BatchNorm2d(o)
+        self.shortcut = nn.Sequential()
+        if stride != 1 or i != o:
+            self.shortcut = nn.Sequential(nn.Conv2d(i, o, 1, stride, bias=False), nn.BatchNorm2d(o))
+
+    def forward(self, x):
+        out = self.bn2(self.conv2(F.relu(self.bn1(self.conv1(x)))))
+        return F.relu(out + self.shortcut(x))
+
+
+class ResNet5(nn.Module):
+    def __init__(self, i, h, o):
+        super().__init__()
+        self.conv1 = nn.Conv2d(i, h, 3, 1, 1, bias=False)
+        self.bn1 = nn.BatchNorm2d(h)
+        self.layer1 = ResidualBlock(h, h)
+        self.layer2 = ResidualBlock(h, 2 * h)
+        self.layer3 = ResidualBlock(2 * h, o)
+
+    def forward(self, x):
+        return self.layer3(self.layer2(self.layer1(F.relu(self.bn1(self.conv1(x))))))
+
+
+class ResUNet(nn.Module):
+    def __init__(self, i, h, o):
+        super().__init__()
+        self.conv1 = nn.Conv2d(i, h, 3, 1, 1, bias=False)
+        self.bn1 = nn.BatchNorm2d(h)
+        self.enc1 = ResidualBlock(h, h)
+        self.enc2 = ResidualBlock(h, 2 * h, 2)
+        self.enc3 = ResidualBlock(2 * h, 4 * h, 2)
+        self.bott = ResidualBlock(4 * h, 8 * h, 2)
+        self.up3 = nn.ConvTranspose2d(8 * h, 4 * h, 2, 2)
+        self.dec3 = ResidualBlock(8 * h, 4 * h)
+        self.up2 = nn.ConvTranspose2d(4 * h, 2 * h, 2, 2)
+        self.dec2 = ResidualBlock(4 * h, 2 * h)
+        self.up1 = nn.ConvTranspose2d(2 * h, h, 2, 2)
+        self.dec1 = ResidualBlock(2 * h, h)
+        self.head = nn.Conv2d(h, o, 1)
+
+    def forward(self, x):
+        def join(x, ref):
+            if x.shape[-2:] != ref.shape[-2:]:
+                x = F.interpolate(x, size=ref.shape[-2:], mode="bilinear", align_corners=False)
+            return torch.cat([x, ref], dim=1)
+
+        s1 = self.enc1(F.relu(self.bn1(self.conv1(x))))
+        s2 = self.enc2(s1)
+        s3 = self.enc3(s2)
+        d3 = self.dec3(join(self.up3(self.bott(s3)), s3))
+        d2 = self.dec2(join(self.up2(d3), s2))
+        return self.head(self.dec1(join(self.up1(d2), s1)))
+
+
+class VideoModel(nn.Module):
+    """What main.py builds, with one name for each tensor."""
+
+    def __init__(self, h, d, p):
+        super().__init__()
+        self.encoder = ResNet5(1, h, d)
+        self.predictor = nn.Module()
+        self.predictor.predictor = ResUNet(2 * d, p, d)
+        self.regularizer = nn.Module()
+        self.regularizer.proj = nn.Module()
+        self.regularizer.proj.net = nn.Sequential(
+            nn.Linear(d, 4 * d), nn.BatchNorm1d(4 * d), nn.ReLU(), nn.Linear(4 * d, 4 * d, bias=False))
+
+    def project(self, x):
+        return self.regularizer.proj.net(x.transpose(0, 1).flatten(1).transpose(0, 1))
+
+    def unroll(self, x, nsteps, std_coeff=None, cov_coeff=None):
+        """JEPA.unroll in parallel mode: every step's predictions, and the
+        losses if there are coefficients."""
+        state = frames(self.encoder, x)
+        steps, ploss = [], 0.0
+        if std_coeff is not None:
+            fx = self.project(state)
+            var, cov = hinge_std(fx), covariance(fx)
+        pred = state
+        for _ in range(nsteps):
+            pairs = torch.cat((pred[:, :, :-1], pred[:, :, 1:]), dim=1)
+            pred = frames(self.predictor.predictor, pairs)[:, :, :-1]
+            steps.append(pred)
+            pred = torch.cat((state[:, :, :2], pred), dim=2)
+            if std_coeff is not None:
+                ploss += F.mse_loss(self.project(state), self.project(pred)) / nsteps
+        if std_coeff is None:
+            return steps
+        return std_coeff * var + cov_coeff * cov + ploss, ploss, var, cov
+
+
+class DetHead(nn.Module):
+    def __init__(self, i, h):
+        super().__init__()
+        self.head = nn.Sequential(nn.Sequential(
+            nn.Conv3d(i, h, (1, 3, 3), padding="same"), nn.ReLU(), nn.Conv3d(h, 1, (1, 3, 3), padding="same")))
+
+    def forward(self, x):
+        x = torch.stack([F.adaptive_avg_pool2d(x[:, :, t], (8, 8)) for t in range(x.shape[2])], 2)
+        return torch.sigmoid(self.head(x).squeeze(1))
+
+
+def bboxes(img):
+    import cv2
+
+    thres = (int(img.min()) + int(img.max())) / 2
+    contours, _ = cv2.findContours((img > thres).astype("uint8"), cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+    return [(x, y, x + w, y + h) for x, y, w, h in map(cv2.boundingRect, contours)]
+
+
+def video_jepa():
+    from sklearn.metrics import average_precision_score
+
+    # Frames of 11 x 11, so that the U-Net has to resize; few channels, to
+    # keep this small.
+    m = VideoModel(2, 3, 2)
+    x = torch.rand(2, 1, 5, 11, 11)
+    module("video", m, x, call=lambda m, x: torch.stack(m.unroll(x, 3, 10.0, 100.0)))
+    m.eval()
+    put("video/eval", torch.stack(m.unroll(x[:1], 3)))
+
+    states = torch.randn(2, 3, 2, 10, 9)
+    decoder = nn.Module()
+    decoder.net = nn.Sequential(nn.Conv2d(3, 4, 3, 1, 1), nn.ReLU(), nn.Conv2d(4, 1, 3, 1, 1))
+    module("decoder", decoder, states, call=lambda m, x: frames(m.net, x))
+    module("dethead", DetHead(3, 4), states)
+
+    # Scores with many ties, and few positives.
+    scores = (torch.randn(60) * 4).round() / 4
+    truth = (torch.rand(60) < 0.2)
+    put("ap/scores", scores), put("ap/truth", truth.int())
+    put("ap/out", torch.tensor(average_precision_score(truth.numpy(), scores.numpy(), average="weighted"),
+                               dtype=torch.float64))
+
+    # Blobs like digits: strokes, rings, and rings with a dot inside, at
+    # the edges and touching, over a background that is not always black.
+    rng = np.random.RandomState(0)
+    y, x = np.mgrid[:64, :64]
+    images, maps = [], []
+    for i in range(6):
+        im = np.full((64, 64), 3 * (i % 3), dtype=np.uint8)
+        for _ in range(1 + i % 4):
+            cy, cx, r = rng.randint(0, 64), rng.randint(0, 64), rng.randint(5, 16)
+            d = np.hypot(y - cy, x - cx)
+            im[(d < r) & (d > r - 3)] = rng.randint(100, 256)
+            if rng.rand() < 0.7:
+                im[d < 2.5] = 250
+        im[rng.randint(0, 64, 6), rng.randint(0, 64, 6)] = 255
+        cells = np.zeros((8, 8), dtype=np.int32)
+        for x1, y1, x2, y2 in bboxes(im):
+            cells[int((y1 + y2) / 2 / 64 * 8), int((x1 + x2) / 2 / 64 * 8)] = 1
+        images.append(im), maps.append(cells)
+    put("digits/images", torch.from_numpy(np.stack(images)))
+    put("digits/maps", torch.from_numpy(np.stack(maps)))
+    put("digits/order_300", torch.from_numpy(np.random.RandomState(2025).permutation(300)).int())
+    put("digits/order_10000", torch.from_numpy(np.random.RandomState(2025).permutation(10000)[:16]).int())
+
+
 if __name__ == "__main__":
     torch.manual_seed(0)
     functional()
@@ -395,7 +569,8 @@ if __name__ == "__main__":
     losses()
     image_jepa()
     augment()
-    vit()  # a new group goes last, so that the others keep their values
+    vit()
+    video_jepa()  # a new group goes last, so that the others keep their values
     path = pathlib.Path(__file__).parent.parent / "tests/data/torch.safetensors"
     save_file(OUT, path)
     print(f"{len(OUT)} tensors, {path.stat().st_size} bytes, torch {torch.__version__}")

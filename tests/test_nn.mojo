@@ -4,7 +4,7 @@ parameters. Includes the layers of `minigrad.nn` that eb_jepa needs."""
 from std.math import sqrt
 from std.testing import TestSuite, assert_equal, assert_true
 
-from fixtures import Case
+from fixtures import Case, prepare
 from minigrad import Tensor
 from minigrad.nn import BatchNorm, Conv2d, LayerNorm, Linear
 from mojepa import StateDict, eval_mode
@@ -24,20 +24,12 @@ def _check(
             )
 
 
-def _prepare(c: Case, state: StateDict) raises:
-    """Gives a layer PyTorch's parameters, and turns on gradients."""
-    c.fill(state)
-    for t in state.tensors:
-        if t.cell[].requires_grad == -1:
-            _ = t.requires_grad_()
-
-
 def test_linear() raises:
     var c = Case("linear")
     var m = Linear(6, 4)
     var state = StateDict()
     state.add("", m)
-    _prepare(c, state)
+    prepare(c, state)
     var x = c.input("x0")
     _check(c, m(x), x, state, 5e-6)
 
@@ -47,7 +39,7 @@ def test_conv_strided() raises:
     var m = Conv2d(3, 8, 3, stride=2, padding=1, bias=False)
     var state = StateDict()
     state.add("", m)
-    _prepare(c, state)
+    prepare(c, state)
     var x = c.input("x0")
     _check(c, m(x), x, state, 1e-5)
 
@@ -57,7 +49,7 @@ def test_conv_grouped() raises:
     var m = Conv2d(4, 8, 3, padding=1, groups=4)
     var state = StateDict()
     state.add("", m)
-    _prepare(c, state)
+    prepare(c, state)
     var x = c.input("x0")
     _check(c, m(x), x, state, 1e-5)
 
@@ -81,7 +73,7 @@ def _check_batch_norm(name: String, features: Int) raises:
     var m = BatchNorm(features)
     var state = StateDict()
     state.add("", m)
-    _prepare(c, state)
+    prepare(c, state)
     var x = c.input("x0")
     _check(c, m(x), x, state, 1e-5)
     c.close(m.running_mean, "after.running_mean")
@@ -102,7 +94,7 @@ def test_layer_norm() raises:
     var m = LayerNorm(7)
     var state = StateDict()
     state.add("", m)
-    _prepare(c, state)
+    prepare(c, state)
     var x = c.input("x0")
     _check(c, m(x), x, state, 1e-5)
 
@@ -112,7 +104,7 @@ def test_conv_transpose() raises:
     var m = ConvTranspose2d(6, 3, 2, 2)
     var state = StateDict()
     state.add("", m)
-    _prepare(c, state)
+    prepare(c, state)
     var x = c.input("x0")
     _check(c, m(x), x, state, 1e-5)
 
@@ -122,7 +114,7 @@ def test_gru() raises:
     var m = GRU(3, 5)
     var state = StateDict()
     state.add("", m)
-    _prepare(c, state)
+    prepare(c, state)
     var x = c.input("x0")
     var h = c.input("x1")
     _check(c, m(x, h.select(0, 0)), x, state, 5e-6)
