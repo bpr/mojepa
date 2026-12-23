@@ -11,6 +11,23 @@ def vector(values: List[Float64]) -> Tensor:
     return Tensor(values)
 
 
+def has_gpu() -> Bool:
+    """Whether there is a GPU to test; if not, says why."""
+    try:
+        _ = Tensor.ones(1).to("CUDA")
+        return True
+    except e:
+        print("skipped:", e)
+        return False
+
+
+def check_near(got: Float64, expected: Float64, what: String) raises:
+    """Checks a number from the GPU against the CPU's, up to the rounding
+    that a few steps of training magnify."""
+    if not abs(got - expected) <= 1e-3 * abs(expected):
+        raise Error(t"{what}: GPU {got}, CPU {expected}")
+
+
 struct Case(Movable):
     """The tensors named `name/...` in the fixtures."""
 

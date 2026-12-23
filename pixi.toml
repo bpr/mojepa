@@ -9,7 +9,7 @@ version = "0.1.0"
 # `pixi run test [FILES]`: every tests/test_*.mojo, or the given files.
 # minigrad is used from its checkout, ../minigrad.
 test = "bash tests/run_all.sh"
-format = "mojo format mojepa tests examples"
+format = "mojo format mojepa tests examples tools"
 # e.g. `pixi run image-jepa optim.epochs=100`; see examples/image_jepa.mojo
 image-jepa = "mojo run -I . -I ../minigrad examples/image_jepa.mojo"
 # e.g. `pixi run video-jepa model.steps=2`; see examples/video_jepa.mojo

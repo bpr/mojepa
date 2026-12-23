@@ -9,6 +9,7 @@ from minigrad import Device, Tensor, graph
 from mojepa.augment import Random
 from mojepa.cifar10 import Cifar10
 from mojepa.image_training import ImageConfig, ImageTrainer
+from fixtures import check_near, has_gpu
 
 
 def _data(n: Int, seed: Int) raises -> Cifar10:
@@ -183,21 +184,12 @@ def test_the_probe_does_not_train_the_model() raises:
         assert_equal(pa[i].tolist(), pb[i].tolist())
 
 
-def _has_gpu() -> Bool:
-    try:
-        _ = Tensor.ones(1).to("CUDA")
-        return True
-    except e:
-        print("skipped:", e)
-        return False
-
-
 def test_gpu_agrees() raises:
     """Two steps and an evaluation on the GPU give the CPU's numbers, up to
     rounding (a few more steps magnify it, as they do a change of 1e-7 in
     the images), nothing falls back to the CPU, and a checkpoint moves
     between devices."""
-    if not _has_gpu():
+    if not has_gpu():
         return
     var train = _data(64, 1)
     var test = _data(70, 2)
@@ -214,16 +206,10 @@ def test_gpu_agrees() raises:
         var b = gpu.train_epoch(train)
         var at_gpu = gpu.evaluate(test)
         assert_equal(graph()[].stats.kernels_staged, staged)
-        for pair in [
-            [b.loss, a.loss],
-            [b.invariance, a.invariance],
-            [b.probe_loss, a.probe_loss],
-            [at_gpu.loss, at_cpu.loss],
-        ]:
-            assert_true(
-                abs(pair[0] - pair[1]) <= 1e-3 * abs(pair[1]),
-                String(t"{loss}: GPU {pair[0]}, CPU {pair[1]}"),
-            )
+        check_near(b.loss, a.loss, loss)
+        check_near(b.invariance, a.invariance, loss)
+        check_near(b.probe_loss, a.probe_loss, loss)
+        check_near(at_gpu.loss, at_cpu.loss, loss)
         with TemporaryDirectory() as dir:
             var path = String(t"{dir}/x.safetensors")
             gpu.save(path)

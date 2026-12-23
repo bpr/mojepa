@@ -5,8 +5,9 @@ from std.os.path import exists
 from std.tempfile import TemporaryDirectory
 from std.testing import TestSuite, assert_equal, assert_raises, assert_true
 
-from minigrad import Tensor, graph
+from minigrad import Device, Tensor, graph
 from mojepa.ac_video_training import ActionConfig, ActionTrainer
+from fixtures import check_near, has_gpu
 
 
 def _config(epochs: Int) raises -> ActionConfig:
@@ -144,6 +145,43 @@ def test_run_writes_files() raises:
             # Only the second epoch was evaluated by planning.
             assert_equal(String(lines[1].split(",")[8]), "")
             assert_true(String(lines[2].split(",")[8]) != "")
+
+
+def test_gpu_agrees() raises:
+    """An epoch of three steps and both evaluations on the GPU give the CPU's
+    numbers, nothing falls back to the CPU, and a checkpoint moves between
+    devices."""
+    if not has_gpu():
+        return
+    var config = _config(2)
+    config.set("data.size", "24")
+    var cpu = ActionTrainer(config)
+    var a = cpu.train_epoch()
+    var ahead = cpu.evaluate_unroll()
+    config.set("meta.device", "cuda")
+    var staged = graph()[].stats.kernels_staged
+    var gpu = ActionTrainer(config)
+    for p in gpu.model.parameters():
+        assert_true(p.device() == Device.CUDA)
+    var b = gpu.train_epoch()
+    check_near(b.loss, a.loss, "loss")
+    check_near(b.prediction, a.prediction, "prediction")
+    check_near(b.similarity, a.similarity, "similarity")
+    check_near(b.inverse, a.inverse, "inverse")
+    check_near(b.position, a.position, "position")
+    var there = gpu.evaluate_unroll()
+    for i in range(len(ahead.states)):
+        check_near(there.states[i], ahead.states[i], "evaluation")
+    # Planning is a search: rounding may change which plan wins, so only
+    # that it runs there is checked.
+    var plans = gpu.evaluate_planning()
+    assert_equal(len(plans.distances), 2)
+    assert_equal(graph()[].stats.kernels_staged, staged)
+    with TemporaryDirectory() as dir:
+        var path = String(t"{dir}/x.safetensors")
+        gpu.save(path)
+        cpu.resume(path)
+        assert_equal(_snapshot(cpu), _snapshot(gpu))
 
 
 def test_settings() raises:

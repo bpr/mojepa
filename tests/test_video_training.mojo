@@ -5,7 +5,7 @@ from std.os.path import exists
 from std.tempfile import TemporaryDirectory
 from std.testing import TestSuite, assert_equal, assert_raises, assert_true
 
-from minigrad import Tensor, graph
+from minigrad import Device, Tensor, graph
 from mojepa.augment import Random
 from mojepa.moving_mnist import (
     FRAME_BYTES,
@@ -14,6 +14,7 @@ from mojepa.moving_mnist import (
     split_videos,
 )
 from mojepa.video_training import VideoConfig, VideoTrainer
+from fixtures import check_near, has_gpu
 
 
 def _data(videos: Int, seed: Int) raises -> MovingMnistSplit:
@@ -157,6 +158,37 @@ def test_run_writes_files() raises:
         # A finished run has nothing left to do.
         trainer.run(data.train, data.validation)
         assert_equal(trainer.epoch(), 3)
+
+
+def test_gpu_agrees() raises:
+    """An epoch of three steps and an evaluation on the GPU give the CPU's
+    numbers, nothing falls back to the CPU, and a checkpoint moves between
+    devices."""
+    if not has_gpu():
+        return
+    var data = _data(8, 6)
+    var config = _config(2)
+    var cpu = VideoTrainer(config)
+    var a = cpu.train_epoch(data.train)
+    var at_cpu = cpu.evaluate(data.validation)
+    config.set("meta.device", "cuda")
+    var staged = graph()[].stats.kernels_staged
+    var gpu = VideoTrainer(config)
+    for p in gpu.model.parameters():
+        assert_true(p.device() == Device.CUDA)
+    var b = gpu.train_epoch(data.train)
+    var at_gpu = gpu.evaluate(data.validation)
+    assert_equal(graph()[].stats.kernels_staged, staged)
+    check_near(b.loss, a.loss, "loss")
+    check_near(b.prediction, a.prediction, "prediction")
+    check_near(b.reconstruction, a.reconstruction, "reconstruction")
+    check_near(b.detection, a.detection, "detection")
+    check_near(at_gpu.detection, at_cpu.detection, "evaluation")
+    with TemporaryDirectory() as dir:
+        var path = String(t"{dir}/x.safetensors")
+        gpu.save(path)
+        cpu.resume(path)
+        assert_equal(_snapshot(cpu), _snapshot(gpu))
 
 
 def test_settings() raises:

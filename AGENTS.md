@@ -39,6 +39,7 @@ A program is run against both source trees:
 pixi run mojo run -I . -I ../minigrad examples/image_jepa.mojo
 MINIGRAD_THREADS=1 ...               # cap the threads of every kernel
 MINIGRAD_CUDA_MEMORY=1024 ...        # cap the GPU memory held, in MiB
+                                     # (default: 75% of what is free)
 CUDA_VISIBLE_DEVICES=-1 ...          # hide the GPU
 ```
 
@@ -67,7 +68,7 @@ CUDA_VISIBLE_DEVICES=-1 ...          # hide the GPU
 | `examples/` | The training programs, `image_jepa`, `video_jepa`, and `ac_video_jepa` |
 | `tests/` | One `test_*.mojo` per area; `fixtures.mojo` reads PyTorch's values |
 | `tests/data/torch.safetensors` | **Generated** by `tools/gen_torch_fixtures.py` |
-| `tools/` | The fixture generator, and the downloads of the datasets |
+| `tools/` | The fixture generator, the downloads of the datasets, and `gpu_check.sh` |
 | `data/`, `runs/`, `build/` | Datasets, checkpoints and logs, binaries: not in git |
 
 ## Conventions and traps
@@ -110,14 +111,21 @@ CUDA_VISIBLE_DEVICES=-1 ...          # hide the GPU
 - Values and gradients are compared with PyTorch's. To cover something
   new, add a case to `tools/gen_torch_fixtures.py` and run
   `pixi run fixtures`; never edit the data file.
-- `test_gpu_agrees` in `tests/test_image_training.mojo` uses the GPU
-  whenever there is one, so `pixi run test` does too. Hide the GPU to
-  avoid that.
+- `test_gpu_agrees` in the three `tests/test_*_training.mojo` uses the GPU
+  whenever there is one, so `pixi run test` does too, in several processes
+  at once. Hide the GPU to avoid that. To test a GPU, use
+  `tools/gpu_check.sh`, which goes one step at a time.
+- `tools/gpu_check.sh kernels` needs no GPU: it compiles every GPU program
+  the models need with `ptxas`. Run it after a change to the models or to
+  minigrad's planner.
 - Training on the CPU and the GPU agrees for a few steps and then drifts
   apart, by rounding.
 
 ## Long runs
 
+- On a machine whose GPU has not been tried, or after a change that
+  matters to it, run `tools/gpu_check.sh` first, and read the largest batch
+  it reached.
 - A step of the default configuration (batch 256) needs about 4 GB of
   memory on the CPU (on the GPU it was 9 GB, not measured since minigrad
   came to need less). Check what is free, and cap the process:

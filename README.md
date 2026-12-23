@@ -194,6 +194,21 @@ a case to `tools/gen_torch_fixtures.py`.
 - Training mode is global, not per module.
 - In `float32` only: no autocast.
 
+## Trying a GPU
+
+```sh
+tools/gpu_check.sh           # what this GPU can take, step by step
+tools/gpu_check.sh soak 10   # then ten minutes of training
+```
+
+The first runs the GPU tests one file at a time, then a few steps of each
+model at its full width on made-up data, doubling the batch while the next
+one should fit in 60% of the free GPU memory (`MINIGRAD_CUDA_MEMORY=N`, in
+MiB, to choose). It prints the time, the memory, and the slowest kernel of
+each, and stops at the first failure or error of the driver. It needs no
+dataset, and refuses a GPU that drives a display. `DEVICE=cpu` rehearses
+it without a GPU.
+
 ## Next
 
 1. The first full training run of `image_jepa`, on the GPU.
