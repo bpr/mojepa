@@ -45,9 +45,10 @@ pixi run image-jepa meta.load_model=true               # go on after a stop
 ```
 
 It writes `log.csv` and checkpoints to `runs/image_jepa` (`meta.out_dir`).
-On 8 cores the default takes two to three days. On an NVIDIA GPU, add
-`meta.device=cuda`: about 4 hours on an RTX 5070 Ti, holding up to 9 GB of
-its memory. For a quick look, make it smaller:
+On 8 cores the default takes two to three days and 6 GB of memory. On an
+NVIDIA GPU, add `meta.device=cuda`: about 4 hours on an RTX 5070 Ti, where
+it held up to 9 GB before minigrad came to need less (not measured since).
+For a quick look, make it smaller:
 
 ```sh
 pixi run image-jepa model.width=16 model.proj_hidden_dim=256 \
@@ -83,9 +84,9 @@ is the measure of how well it sees the future. The log and checkpoints go
 to `runs/video_jepa`.
 
 **Choose the batch size by memory.** The encoder keeps every frame at 64 x
-64, and a step takes about 1.8 GB for each clip of the batch: 1.9 GB at 1,
-3.6 GB at 2, and 7.1 GB at 4, measured on the CPU. eb_jepa's default of 64
-would take over 100 GB (PyTorch, at 4.1 GB for a batch of 4, some 60 GB).
+64, and a step takes about 1.1 GB for each clip of the batch: 1.3 GB at 1,
+2.4 GB at 2, and 4.6 GB at 4, measured on the CPU. eb_jepa's default of 64
+would take some 70 GB (PyTorch, at 4.1 GB for a batch of 4, some 60 GB).
 Smaller batches are not the same experiment. On 8 cores a step takes about
 half a second per clip, so an epoch of all 18,000 clips takes 2 to 3 hours;
 `data.train_limit` and `data.val_limit` shorten it.
@@ -143,9 +144,8 @@ a case to `tools/gen_torch_fixtures.py`.
 
 1. The first full training run of `image_jepa`, on the GPU.
 2. A training run with a ViT backbone.
-3. A training run of `video_jepa`, and less memory per clip: minigrad's
-   batch normalization keeps two copies of the activations where PyTorch
-   keeps one, and padded convolutions keep a padded copy of their input.
+3. A training run of `video_jepa`. To take less memory per clip, padded
+   convolutions could stop keeping a padded copy of their input.
 4. `ac_video_jepa`: actions, the temporal and inverse-dynamics losses, the
    GRU predictor, Impala, autoregressive rollouts, and planning.
 
