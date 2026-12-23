@@ -121,6 +121,26 @@ def test_gru() raises:
     c.close(h.grad(), "d_x1", 5e-6)
 
 
+def test_gru_many_inputs() raises:
+    """More inputs take a matrix product. Every input twice, with half the
+    weight, is the same as before."""
+    var c = Case("gru")
+    var m = GRU(3, 5)
+    var state = StateDict()
+    state.add("", m)
+    prepare(c, state)
+    var x = c.input("x0")
+    var h = c.input("x1").select(0, 0)
+    var twice = m.copy()
+    twice.weight_ih = Tensor.cat([m.weight_ih * 0.5, m.weight_ih * 0.5], 1)
+    var out = twice(Tensor.cat([x, x], 2), h)
+    var got = out.tolist()
+    var expected = m(x, h).tolist()
+    assert_equal(len(got), len(expected))
+    for i in range(len(got)):
+        assert_true(abs(got[i] - expected[i]) < 1e-6)
+
+
 def test_trunc_normal() raises:
     Tensor.manual_seed(1)
     var wide = trunc_normal([20000], std=0.02).tolist()

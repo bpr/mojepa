@@ -102,6 +102,12 @@ struct ConvTranspose2d(Copyable, Module, Stateful):
         state._add_affine(prefix, self.weight, self.bias)
 
 
+comptime _FEW_INPUTS = 4
+"""Up to this many inputs, a `GRU` adds up their terms one by one. That is
+part of the computation of the gates, where a matrix product would be a pass
+over memory of its own."""
+
+
 struct GRU(Copyable, Module, Stateful):
     """A gated recurrent unit of one layer, `torch.nn.GRU`."""
 
@@ -147,7 +153,13 @@ struct GRU(Copyable, Module, Stateful):
             Error: If the shapes do not fit.
         """
         var n = self.hidden_size
-        var a = x.linear(self.weight_ih.transpose(), self.bias_ih)
+        var a: Tensor
+        if x.shape()[1] <= _FEW_INPUTS:
+            a = self.bias_ih.reshape(1, 3 * n)
+            for i in range(x.shape()[1]):
+                a = a + x.slice(1, i, i + 1) * self.weight_ih.select(1, i)
+        else:
+            a = x.linear(self.weight_ih.transpose(), self.bias_ih)
         var b = state.linear(self.weight_hh.transpose(), self.bias_hh)
         var reset = (a.slice(1, 0, n) + b.slice(1, 0, n)).sigmoid()
         var update = (a.slice(1, n, 2 * n) + b.slice(1, n, 2 * n)).sigmoid()

@@ -327,13 +327,15 @@ struct Planner(Movable):
 def _costs(model: ActionJEPA, xs: List[Tensor]) raises -> List[Tensor]:
     """`Planner.costs()` for the start, the goal, the actions `(N, 2, T)`,
     and a weight for each of the `T + 1` representations."""
+    # As with `model.unroll()`, but each state is compared with the goal while
+    # it is still in the processor's cache.
     var n = xs[2].shape()[0]
-    var d = xs[0].shape()[1]
-    var start = xs[0].expand(n, d)
-    var ahead = model.unroll(start, xs[2])
-    var states = Tensor.cat([start.unsqueeze(1), ahead], 1)
-    var distances = (states - xs[1].reshape(1, 1, d)).square().mean(2)
-    return [(distances * xs[3]).sum(1)]
+    var h = xs[0].expand(n, xs[0].shape()[1])
+    var distances: List[Tensor] = [(h - xs[1]).square().mean(1)]
+    for t in range(xs[2].shape()[2]):
+        h = model.predict(h, xs[2].select(2, t))
+        distances.append((h - xs[1]).square().mean(1))
+    return [(Tensor.stack(distances, 1) * xs[3]).sum(1)]
 
 
 def _clip(action: Vec2, max_norm: Float64) -> Vec2:

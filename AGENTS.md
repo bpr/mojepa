@@ -135,7 +135,8 @@ CUDA_VISIBLE_DEVICES=-1 ...          # hide the GPU
   `data.batch_size`. One of `ac_video_jepa` needs up to 1.9 GB at a batch
   of 32 and 3.1 GB at 64; its default of 384 has not been tried.
 - `ac_video_jepa` evaluates by planning after every epoch, which takes
-  hours on the CPU: set `meta.plan_every=0` there.
+  about half an hour on an idle CPU and hours on a busy one: set
+  `meta.plan_every=0` there.
 - A `Planner` replays a captured computation, so it must not outlive a
   change of the model's weights: make a new one after more training.
 - **Don't train on a GPU that also drives a display.** On 2026-12-22 a

@@ -122,12 +122,14 @@ default of 384 need some 9 GB; that has not been tried. At 32, a step takes
 0.6 to 0.7 seconds on 8 cores, and an epoch of 100,000 trajectories some 35
 minutes.
 
-**Planning is slow on the CPU.** Each action tries 200 sequences of 90
-actions 20 times over, which takes nearly 5 seconds, so an evaluation
-would take 4 to 5 hours. Turn it off with `meta.plan_every=0`, or make it
-smaller, with `meta.num_eval_episodes`, `planner.n_iters`, and
-`planner.num_samples`. `planner.planner_name=cem` chooses the other
-planner.
+**Planning takes a while on the CPU.** Each action tries 200 sequences of 90
+actions 20 times over, which takes 0.5 to 0.6 seconds on 8 cores, and less
+near the end of an episode. By that, an evaluation of 20 episodes takes
+about half an hour; none has been run in full. It needs the cores to
+itself: beside other work, an action has taken 3 seconds and more. Turn it
+off with `meta.plan_every=0`, or make it smaller, with
+`meta.num_eval_episodes`, `planner.n_iters`, and `planner.num_samples`.
+`planner.planner_name=cem` chooses the other planner.
 
 No full training run has been made yet.
 
