@@ -374,6 +374,18 @@ def augment():
     put("augment/normalized", normalize(im))
 
 
+def vit():
+    """torchvision's VisionTransformer without its head, as image_jepa
+    builds it, but small."""
+    module("attention", nn.MultiheadAttention(12, 3, batch_first=True), torch.randn(2, 5, 12),
+           call=lambda m, x: m(x, x, x, need_weights=False)[0])
+    m = torchvision.models.VisionTransformer(
+        image_size=12, patch_size=4, num_layers=2, num_heads=3, hidden_dim=12, mlp_dim=24)
+    m.heads = nn.Identity()
+    nn.init.normal_(m.class_token)  # it starts at zero
+    module("vit", m, torch.randn(3, 3, 12, 12))
+
+
 if __name__ == "__main__":
     torch.manual_seed(0)
     functional()
@@ -382,7 +394,8 @@ if __name__ == "__main__":
     schedules()
     losses()
     image_jepa()
-    augment()  # last, so that the cases above keep their random values
+    augment()
+    vit()  # a new group goes last, so that the others keep their values
     path = pathlib.Path(__file__).parent.parent / "tests/data/torch.safetensors"
     save_file(OUT, path)
     print(f"{len(OUT)} tensors, {path.stat().st_size} bytes, torch {torch.__version__}")

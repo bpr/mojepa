@@ -20,10 +20,11 @@ from .functional import (
     max_pool2d,
     mse_loss,
 )
-from .image_jepa import ImageEmbedding, ImageSSL, Projector
+from .image_jepa import AnyBackbone, ImageEmbedding, ImageSSL, Projector
 from .image_training import ImageConfig, ImageTrainer, LinearProbe
 from .losses import BCS, BCSTerms, VICRegLoss, VICRegTerms
 from .modes import eval_mode, no_grad
 from .rearrange import rearrange
 from .resnet import Backbone, ResNet18
 from .state import StateDict, Stateful
+from .vit import VisionTransformer, vit_b, vit_s

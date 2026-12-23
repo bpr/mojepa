@@ -5,7 +5,7 @@ differentiates it. Names, argument meanings, and results follow
 `torch.nn.functional`.
 """
 
-from std.math import floor, sqrt
+from std.math import floor, pi, sqrt
 from std.utils.numerics import inf
 
 from minigrad import Tensor
@@ -44,7 +44,8 @@ def gelu(x: Tensor) raises -> Tensor:
 
     This is PyTorch's default, which torchvision's vision transformer
     uses. `Tensor.gelu()` is the tanh approximation, which differs from it
-    by up to 5e-4.
+    by up to 5e-4. It can be differentiated once, not twice, and is NaN
+    where `x` is infinite.
 
     Args:
         x: The tensor.
@@ -55,7 +56,15 @@ def gelu(x: Tensor) raises -> Tensor:
     Raises:
         Error: If the graph cannot be built.
     """
-    return 0.5 * x * (1.0 + erf(x * (1.0 / sqrt(2.0))))
+    # Differentiating the formula would keep each of its intermediate values
+    # for the backward pass, about ten times the size of `x`. The slope,
+    # `cdf + x * pdf`, is computed here instead, and multiplies a zero whose
+    # gradient is 1, so that the slope is all that is kept.
+    var fixed = x.detach()
+    var cdf = 0.5 * (1.0 + erf(fixed * (1.0 / sqrt(2.0))))
+    var pdf = (fixed * fixed * -0.5).exp() * (1.0 / sqrt(2.0 * pi))
+    var slope = cdf + fixed * pdf
+    return fixed * cdf + (x - fixed) * slope
 
 
 # ---- losses

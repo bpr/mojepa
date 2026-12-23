@@ -14,7 +14,7 @@ changed as README.md's "Differences from PyTorch" describes:
     mojepa/nn.mojo              the weight initialization in
                                 eb_jepa/nn_utils.py
     mojepa/optim.mojo           LARS, in examples/image_jepa/main.py
-    mojepa/resnet.mojo, mojepa/image_jepa.mojo,
+    mojepa/resnet.mojo, mojepa/vit.mojo, mojepa/image_jepa.mojo,
     mojepa/image_training.mojo, examples/image_jepa.mojo
                                 examples/image_jepa/
     mojepa/augment.mojo         the choice of transforms in
@@ -24,8 +24,9 @@ mojepa/augment.mojo also ports pieces of Pillow 11.0.0
 (https://github.com/python-pillow/Pillow): the resampling weights of
 src/libImaging/Resample.c, the interpolation of Blend.c, and the gray and
 HSV conversions of Convert.c. Its RandomResizedCrop rectangle, and the
-layout and initialization of mojepa/resnet.mojo, follow torchvision
-(https://github.com/pytorch/vision). Both licenses are below.
+layout and initialization of mojepa/resnet.mojo and mojepa/vit.mojo,
+follow torchvision (https://github.com/pytorch/vision). Both licenses are
+below.
 
 --------------------------------------------------------------------------
 

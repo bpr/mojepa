@@ -17,11 +17,92 @@ opt.step([terms.loss])
 ```
 """
 
+from std.utils import Variant
+
 from minigrad import Tensor
 from minigrad.nn import BatchNorm, Linear, Module, collect
 
-from .resnet import Backbone
+from .resnet import Backbone, ResNet18
 from .state import StateDict, Stateful, join
+from .vit import VisionTransformer
+
+
+struct AnyBackbone(Backbone, Movable):
+    """A backbone whose kind is chosen at run time, from a setting.
+
+    It behaves as the network it holds, down to the names of its tensors.
+    """
+
+    var _net: Variant[ResNet18, VisionTransformer]
+
+    @implicit
+    def __init__(out self, var net: ResNet18):
+        """Holds a ResNet-18.
+
+        Args:
+            net: The network.
+        """
+        self._net = net^
+
+    @implicit
+    def __init__(out self, var net: VisionTransformer):
+        """Holds a vision transformer.
+
+        Args:
+            net: The network.
+        """
+        self._net = net^
+
+    def features_dim(self) -> Int:
+        """Tells the size of a feature vector.
+
+        Returns:
+            The number of features.
+        """
+        if self._net.isa[ResNet18]():
+            return self._net[ResNet18].features_dim()
+        return self._net[VisionTransformer].features_dim()
+
+    def __call__(self, x: Tensor) raises -> Tensor:
+        """Computes the features of images.
+
+        Args:
+            x: The images, `(N, C, H, W)`.
+
+        Returns:
+            The features, `(N, features_dim())`.
+
+        Raises:
+            Error: If the shape of `x` does not fit.
+        """
+        if self._net.isa[ResNet18]():
+            return self._net[ResNet18](x)
+        return self._net[VisionTransformer](x)
+
+    def parameters(self) -> List[Tensor]:
+        """Lists the tensors for an optimizer.
+
+        Returns:
+            Those of the network.
+        """
+        if self._net.isa[ResNet18]():
+            return self._net[ResNet18].parameters()
+        return self._net[VisionTransformer].parameters()
+
+    def add_state(self, prefix: String, mut state: StateDict) raises:
+        """Adds the tensors under the network's own names.
+
+        Args:
+            prefix: The start of the names.
+            state: The dictionary to add to.
+
+        Raises:
+            Error: If a name is taken.
+        """
+        if self._net.isa[ResNet18]():
+            self._net[ResNet18].add_state(prefix, state)
+        else:
+            self._net[VisionTransformer].add_state(prefix, state)
 
 
 struct Projector(Copyable, Module, Stateful):

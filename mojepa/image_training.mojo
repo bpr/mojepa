@@ -26,13 +26,14 @@ from minigrad import DT, Device, Tensor
 from minigrad.nn import Linear, Module
 
 from .cifar10 import Cifar10
-from .image_jepa import ImageSSL
+from .image_jepa import AnyBackbone, ImageSSL
 from .losses import BCS, VICRegLoss
 from .modes import eval_mode
 from .optim import LARS, ParamGroup
 from .resnet import ResNet18
 from .schedulers import WarmupCosineScheduler
 from .state import StateDict, Stateful, join
+from .vit import vit_b, vit_s
 
 
 struct ImageConfig(Copyable):
@@ -43,6 +44,12 @@ struct ImageConfig(Copyable):
     """Determines the initial weights, the order of images, and views."""
     var batch_size: Int
     """The images per step."""
+    var model: String
+    """The backbone: `resnet`, `vit_s`, or `vit_b`."""
+    var patch_size: Int
+    """The height and width of a vision transformer's patches. eb_jepa's
+    configuration says 2, but its program ignores that and uses 8, the
+    default here."""
     var width: Int
     """The channels of the ResNet's first stage; eb_jepa's is 64."""
     var use_projector: Bool
@@ -88,6 +95,8 @@ struct ImageConfig(Copyable):
         """Creates the default settings."""
         self.seed = 42
         self.batch_size = 256
+        self.model = "resnet"
+        self.patch_size = 8
         self.width = 64
         self.use_projector = True
         self.proj_hidden_dim = 2048
@@ -122,6 +131,12 @@ struct ImageConfig(Copyable):
             self.seed = atol(value)
         elif key == "data.batch_size":
             self.batch_size = _positive(key, value)
+        elif key == "model.type":
+            if value not in ("resnet", "vit_s", "vit_b"):
+                raise Error(t"{key}={value}: not resnet, vit_s, or vit_b")
+            self.model = value
+        elif key == "model.patch_size":
+            self.patch_size = _positive(key, value)
         elif key == "model.width":
             self.width = _positive(key, value)
         elif key == "model.use_projector":
@@ -173,6 +188,15 @@ def _positive(key: String, value: String) raises -> Int:
     if n < 1:
         raise Error(t"{key}={value}: not positive")
     return n
+
+
+def _backbone(config: ImageConfig) raises -> AnyBackbone:
+    """The network that `config` names, with new weights."""
+    if config.model == "vit_s":
+        return vit_s(patch_size=config.patch_size)
+    if config.model == "vit_b":
+        return vit_b(patch_size=config.patch_size)
+    return ResNet18(width=config.width)
 
 
 struct LinearProbe(Copyable, Module, Stateful):
@@ -258,7 +282,7 @@ struct ImageTrainer(Movable):
 
     var config: ImageConfig
     """The settings."""
-    var model: ImageSSL[ResNet18]
+    var model: ImageSSL[AnyBackbone]
     """The backbone and the projector."""
     var probe: LinearProbe
     """The classifier trained on the features."""
@@ -292,7 +316,7 @@ struct ImageTrainer(Movable):
             config.warmup_start_lr,
         )
         self.model = ImageSSL(
-            ResNet18(width=config.width),
+            _backbone(config),
             config.proj_hidden_dim,
             config.proj_output_dim,
             use_projector=config.use_projector,

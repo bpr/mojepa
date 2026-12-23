@@ -70,6 +70,31 @@ def test_learns() raises:
     assert_true(abs(sum - last.loss) < 1e-4 * last.loss)
 
 
+def test_vision_transformer() raises:
+    """A step trains every parameter of ViT-S, under eb_jepa's names."""
+    var config = _config("vicreg", 2)
+    config.set("model.type", "vit_s")
+    config.set("loss.std_coeff", "25")
+    config.set("loss.cov_coeff", "1")
+    var data = _data(32, 10)
+    var trainer = ImageTrainer(config)
+    var state = trainer.state()
+    assert_true("model.backbone.class_token" in state)
+    assert_true(
+        "model.backbone.encoder.layers.encoder_layer_11.mlp.3.weight" in state
+    )
+    var before = List[Tensor]()
+    for p in trainer.model.parameters():
+        before.append(p.detach())
+    var first = trainer.train_epoch(data)
+    var after = trainer.model.parameters()
+    for i in range(len(after)):
+        var change = (after[i].detach() - before[i]).abs().max().item()
+        assert_true(change > 0.0, String(t"parameter {i}"))
+    assert_true(trainer.train_epoch(data).loss < first.loss)
+    _ = trainer.evaluate(data)
+
+
 def test_evaluation_counts() raises:
     var trainer = ImageTrainer(_config("vicreg", 1))
     var data = _data(70, 3)
@@ -239,6 +264,8 @@ def test_errors() raises:
         c.set("optim.lrr", "1")
     with assert_raises(contains="not vicreg or bcs"):
         c.set("loss.type", "simclr")
+    with assert_raises(contains="not resnet, vit_s, or vit_b"):
+        c.set("model.type", "vit_l")
     with assert_raises(contains="not positive"):
         c.set("data.batch_size", "0")
     var trainer = ImageTrainer(_config("vicreg", 1))

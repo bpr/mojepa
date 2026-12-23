@@ -59,6 +59,6 @@ def main() raises:
         )
     print(
         t"{len(train)} training and {len(test)} test images,"
-        t" {config.epochs} epochs, loss {config.loss}"
+        t" {config.epochs} epochs, model {config.model}, loss {config.loss}"
     )
     trainer.run(train, test)

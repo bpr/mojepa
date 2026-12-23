@@ -203,6 +203,102 @@ struct GRU(Copyable, Module, Stateful):
         state.add(join(prefix, "bias_hh_l0"), self.bias_hh)
 
 
+struct MultiheadAttention(Copyable, Module, Stateful):
+    """Self-attention with several heads
+    ([Vaswani et al.](https://arxiv.org/abs/1706.03762)).
+
+    This is `torch.nn.MultiheadAttention(embed_dim, num_heads,
+    batch_first=True)` called as `m(x, x, x)`.
+    """
+
+    var num_heads: Int
+    """The number of heads, which share the size of a token equally."""
+    var in_proj_weight: Tensor
+    """The weights that make queries, then keys, then values,
+    `(3 embed_dim, embed_dim)`."""
+    var in_proj_bias: Tensor
+    """Their biases, `(3 embed_dim)`."""
+    var out_proj: Linear
+    """The map from the heads' joined results to the output."""
+
+    def __init__(out self, embed_dim: Int, num_heads: Int) raises:
+        """Draws the weights as PyTorch does, with biases of 0.
+
+        Args:
+            embed_dim: The size of a token.
+            num_heads: The number of heads.
+
+        Raises:
+            Error: If `num_heads` does not divide `embed_dim`.
+        """
+        if num_heads < 1 or embed_dim % num_heads != 0:
+            raise Error(
+                t"MultiheadAttention: {num_heads} heads do not divide tokens"
+                t" of size {embed_dim}"
+            )
+        self.num_heads = num_heads
+        self.in_proj_weight = Tensor.glorot_uniform([3 * embed_dim, embed_dim])
+        self.in_proj_bias = Tensor.zeros(3 * embed_dim).contiguous().realize()
+        var out_proj = Linear(embed_dim, embed_dim)
+        out_proj.bias = Tensor.zeros(embed_dim).contiguous().realize()
+        self.out_proj = out_proj^
+
+    def __call__(self, x: Tensor) raises -> Tensor:
+        """Lets every token attend to all tokens of its sequence.
+
+        Args:
+            x: The tokens, `(N, L, embed_dim)`.
+
+        Returns:
+            The results, of the same shape.
+
+        Raises:
+            Error: If the shape of `x` does not fit.
+        """
+        var shape = x.shape()
+        if len(shape) != 3:
+            raise Error(
+                t"MultiheadAttention: input {shape}, not (N, L, embed_dim)"
+            )
+        var n = shape[0]
+        var length = shape[1]
+        var size = shape[2] // self.num_heads
+        # (3, N, heads, L, size)
+        var qkv = (
+            x.linear(self.in_proj_weight.transpose(), self.in_proj_bias)
+            .reshape(n, length, 3, self.num_heads, size)
+            .permute(2, 0, 3, 1, 4)
+        )
+        var y = qkv.select(0, 0).scaled_dot_product_attention(
+            qkv.select(0, 1), qkv.select(0, 2)
+        )
+        return self.out_proj(y.transpose(1, 2).reshape(shape))
+
+    def parameters(self) -> List[Tensor]:
+        """Lists the trained tensors.
+
+        Returns:
+            The weights and biases, first those of the input.
+        """
+        var out: List[Tensor] = [self.in_proj_weight, self.in_proj_bias]
+        out.extend(self.out_proj.parameters())
+        return out^
+
+    def add_state(self, prefix: String, mut state: StateDict) raises:
+        """Adds the tensors under PyTorch's names.
+
+        Args:
+            prefix: The start of the names.
+            state: The dictionary to add to.
+
+        Raises:
+            Error: If a name is taken.
+        """
+        state.add(join(prefix, "in_proj_weight"), self.in_proj_weight)
+        state.add(join(prefix, "in_proj_bias"), self.in_proj_bias)
+        state.add(join(prefix, "out_proj"), self.out_proj)
+
+
 # ---- initialization
 
 
