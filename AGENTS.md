@@ -64,7 +64,7 @@ CUDA_VISIBLE_DEVICES=-1 ...          # hide the GPU
 | Path | Contents |
 |---|---|
 | `mojepa/` | The package; `README.md` has a table of its modules |
-| `examples/image_jepa.mojo`, `examples/video_jepa.mojo` | The training programs |
+| `examples/` | The training programs, `image_jepa`, `video_jepa`, and `ac_video_jepa` |
 | `tests/` | One `test_*.mojo` per area; `fixtures.mojo` reads PyTorch's values |
 | `tests/data/torch.safetensors` | **Generated** by `tools/gen_torch_fixtures.py` |
 | `tools/` | The fixture generator, and the downloads of the datasets |
@@ -124,7 +124,12 @@ CUDA_VISIBLE_DEVICES=-1 ...          # hide the GPU
   `systemd-run --user --scope -p MemoryMax=11G -p MemorySwapMax=0 ...`.
 - A step of `video_jepa` needs about 1.1 GB for each clip of the batch, so
   its default batch of 64 fits no machine here: always set
-  `data.batch_size`.
+  `data.batch_size`. One of `ac_video_jepa` needs 4.3 GB at a batch of 32,
+  and some 22 GB at its default of 384.
+- `ac_video_jepa` evaluates by planning after every epoch, which takes
+  hours on the CPU: set `meta.plan_every=0` there.
+- A `Planner` replays a captured computation, so it must not outlive a
+  change of the model's weights: make a new one after more training.
 - **Don't train on a GPU that also drives a display.** On 2026-12-22 a
   full run on an RTX 5070 Ti (driver 595.104.02) ended in Xid 8, "GPU is
   probably locked", after 24 minutes; resumed, the same error hit the

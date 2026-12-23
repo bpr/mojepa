@@ -10,7 +10,7 @@ Every random choice comes from a `Random` seeded for one view of one image,
 so a run repeats exactly, and can go on from a checkpoint.
 """
 
-from std.math import exp, log, sqrt
+from std.math import cos, exp, log, pi, sqrt
 
 
 struct Random(Copyable):
@@ -56,6 +56,16 @@ struct Random(Copyable):
             A number of at least `low` and below `high`.
         """
         return low + (high - low) * (Float64(self.next() >> 11) * 2.0**-53)
+
+    def normal(mut self) -> Float64:
+        """Draws from the standard normal distribution.
+
+        Returns:
+            A number.
+        """
+        # Box-Muller; `1 - uniform()` is never 0.
+        var radius = sqrt(-2.0 * log(1.0 - self.uniform()))
+        return radius * cos(2.0 * pi * self.uniform())
 
     def below(mut self, n: Int) -> Int:
         """Draws an integer.

@@ -72,8 +72,8 @@ def prepare(c: Case, state: StateDict) raises:
             _ = t.requires_grad_()
 
 
-def near(c: Case, got: Tensor, key: String) raises:
-    """Checks a gradient to 3e-5 of its largest entry.
+def near(c: Case, got: Tensor, key: String, atol: Float64 = 5e-5) raises:
+    """Checks a gradient to `atol` plus 3e-5 of its largest entry.
 
     A gradient that passed through the whole network has that much
     rounding error in every entry, small ones included: PyTorch's own
@@ -81,16 +81,16 @@ def near(c: Case, got: Tensor, key: String) raises:
     """
     var largest = c[key].abs().max().item()
     # Biases before a normalization have a gradient of 0, up to rounding.
-    c.close(got, key, 5e-5 + 3e-5 * largest)
+    c.close(got, key, atol + 3e-5 * largest)
 
 
-def check_state(c: Case, state: StateDict) raises:
-    """Checks the gradient of every parameter, and every running
-    estimate."""
+def check_state(c: Case, state: StateDict, atol: Float64 = 5e-5) raises:
+    """Checks the gradient of every parameter as `near()` does, and every
+    running estimate."""
     for i in range(len(state)):
         ref name = state.names[i]
         ref t = state.tensors[i]
         if t.requires_grad():
-            near(c, t.grad(), String(t"dp.{name}"))
+            near(c, t.grad(), String(t"dp.{name}"), atol)
         else:
             c.close(t, String(t"after.{name}"), 1e-6)

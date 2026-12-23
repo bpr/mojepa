@@ -2,9 +2,11 @@
 
 A port of [eb_jepa](https://github.com/facebookresearch/eb_jepa)
 (energy-based joint-embedding predictive architectures) from PyTorch to
-Mojo. Early: the layer that replaces PyTorch is here, `image_jepa` with
-its ResNet-18 and vision transformers, and `video_jepa`, on the CPU or an
-NVIDIA GPU (only `image_jepa` with ResNet-18 has been run on a GPU yet).
+Mojo. All three of its examples are here: `image_jepa` with its ResNet-18
+and vision transformers, `video_jepa`, and `ac_video_jepa` with its world
+and its planners, on the CPU or an NVIDIA GPU. Early: only `image_jepa`
+with ResNet-18 has been run on a GPU, and no full training run has been
+finished.
 
 ## Layout
 
@@ -23,12 +25,16 @@ this one (`../minigrad`). mojepa adds what eb_jepa needs beyond it:
 | `mojepa/vit.mojo` | `VisionTransformer`, torchvision's, and eb_jepa's sizes `vit_s` and `vit_b` |
 | `mojepa/image_jepa.mojo` | `ImageSSL`: a backbone and its projector |
 | `mojepa/video_jepa.mojo` | `VideoJEPA`, and the `ImageDecoder` and `DetHead` that show what it learns |
+| `mojepa/ac_video_jepa.mojo` | `ActionJEPA`: the Impala encoder, the GRU predictor, and the losses with actions; `PositionHead`, which shows what it learns |
+| `mojepa/two_rooms.mojo` | The two-rooms world: its rules, images, and training data, and `RoomsEnv` to act in |
+| `mojepa/planning.mojo` | `Planner` (MPPI and the cross-entropy method), and evaluations of plans and predictions |
 | `mojepa/augment.mojo` | random views of images, equal to Pillow's pixel by pixel |
 | `mojepa/cifar10.mojo` | CIFAR-10, and batches of it |
 | `mojepa/moving_mnist.mojo` | Moving MNIST: clips, and maps of where their digits are |
 | `mojepa/metrics.mojo` | `average_precision`, scikit-learn's |
 | `mojepa/image_training.mojo` | `ImageTrainer`: the training loop, linear probe, evaluation, and checkpoints |
 | `mojepa/video_training.mojo` | `VideoTrainer`: the same for `video_jepa` |
+| `mojepa/ac_video_training.mojo` | `ActionTrainer`: the same for `ac_video_jepa` |
 | `mojepa/optim.mojo` | `AdamW`, `SGD`, and `LARS` with parameter groups, `clip_grad_norm` |
 | `mojepa/schedulers.mojo` | eb_jepa's two warmup and cosine schedules |
 | `mojepa/state.mojo` | `StateDict`: PyTorch's tensor names, safetensors checkpoints |
@@ -93,6 +99,37 @@ half a second per clip, so an epoch of all 18,000 clips takes 2 to 3 hours;
 
 No full training run has been made yet.
 
+## Training ac_video_jepa
+
+```sh
+pixi run ac-video-jepa meta.device=cuda                # eb_jepa's train.yaml
+pixi run ac-video-jepa data.batch_size=32 meta.plan_every=0   # on the CPU
+pixi run ac-video-jepa meta.load_model=true            # go on after a stop
+pixi run ac-video-jepa meta.eval_only_mode=true        # only evaluate
+```
+
+The model learns what actions do in a world of two rooms, where a dot has
+to pass a door. There is nothing to download: the world makes new
+trajectories for every step. After an epoch the model plans its way to
+goals in the other room, 20 times: the `success_rate` in `log.csv` is the
+measure of what it has learned. The log and checkpoints go to
+`runs/ac_video_jepa`.
+
+**Memory grows with the batch.** Measured on the CPU, a step takes 0.5 GB
+at a batch of 2, 1.6 GB at 8, and 4.3 GB at 32, of which up to 2 GB are
+freed memory kept for reuse. By that, eb_jepa's default of 384 needs some
+22 GB, more than most GPUs have. At 32, a step takes about 2 seconds on 8
+cores, and an epoch of 100,000 trajectories under 2 hours.
+
+**Planning is slow on the CPU.** Each action tries 200 sequences of 90
+actions 20 times over, which takes nearly 5 seconds, so an evaluation
+would take 4 to 5 hours. Turn it off with `meta.plan_every=0`, or make it
+smaller, with `meta.num_eval_episodes`, `planner.n_iters`, and
+`planner.num_samples`. `planner.planner_name=cem` chooses the other
+planner.
+
+No full training run has been made yet.
+
 ## Developing
 
 ```sh
@@ -127,7 +164,23 @@ a case to `tools/gen_torch_fixtures.py`.
   the values of the last step, and it writes no videos.
 - `VideoJEPA.unroll` predicts from the encoder's representations of all
   frames, eb_jepa's `parallel` mode, which is what `video_jepa` trains
-  with. The `autoregressive` mode is not here yet.
+  with. `ActionJEPA.unroll` is the `autoregressive` mode, for
+  `ac_video_jepa`.
+- `ac_video_jepa`'s representations are vectors, `(B, T, D)`, where
+  eb_jepa gives them a height and a width of 1. So the setting
+  `spatial_as_samples` would do nothing. `sim_t_after_proj` and
+  `idm_after_proj`, which eb_jepa has off, are not here.
+- The two-rooms world follows eb_jepa's rules, but its trajectories and
+  episodes come from another generator. Expert and wall-bumping
+  trajectories, layouts kept for validation, and the `easy` level, all
+  off in eb_jepa's configurations, are not here.
+- In eb_jepa's environment, a dot that moves exactly up or down into a
+  wall gets NaN for a position. Here it bounces off as from any other
+  direction.
+- `ac_video_jepa` is evaluated after an epoch; eb_jepa also compares
+  predictions every 50 steps, and writes pictures of episodes. A resumed
+  run goes on with the position head's optimizer; eb_jepa's starts it
+  anew.
 - Random views use a generator of their own, seeded by the run, the epoch,
   and the image, so they are not those of a PyTorch run.
 - Settings are given as `name=value` with eb_jepa's names; there are no
@@ -146,8 +199,7 @@ a case to `tools/gen_torch_fixtures.py`.
 2. A training run with a ViT backbone.
 3. A training run of `video_jepa`. To take less memory per clip, padded
    convolutions could stop keeping a padded copy of their input.
-4. `ac_video_jepa`: actions, the temporal and inverse-dynamics losses, the
-   GRU predictor, Impala, autoregressive rollouts, and planning.
+4. A training run of `ac_video_jepa`, on a GPU, where planning can keep up.
 
 ## License
 

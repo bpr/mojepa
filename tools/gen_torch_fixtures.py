@@ -560,6 +560,221 @@ def video_jepa():
     put("digits/order_10000", torch.from_numpy(np.random.RandomState(2025).permutation(10000)[:16]).int())
 
 
+class ImpalaBlock(nn.Module):
+    def __init__(self, c):
+        super().__init__()
+        self.conv1 = nn.Conv2d(c, c, 3, padding=1)
+        self.conv2 = nn.Conv2d(c, c, 3, padding=1)
+
+    def forward(self, x):
+        return F.relu(self.conv2(F.relu(self.conv1(x))) + x)
+
+
+class ImpalaStack(nn.Module):
+    def __init__(self, i, c):
+        super().__init__()
+        self.initial_conv = nn.Conv2d(i, c, 3, padding=1)
+        self.blocks = nn.ModuleList([ImpalaBlock(c), ImpalaBlock(c)])
+
+    def forward(self, x):
+        x = F.max_pool2d(self.initial_conv(x), 3, 2, 1)
+        for block in self.blocks:
+            x = block(x)
+        return x
+
+
+class ActionModel(nn.Module):
+    """What ac_video_jepa's main.py builds, with one name for each tensor,
+    and representations of shape (B, T, D)."""
+
+    def __init__(self, channels, d, side, hidden, project):
+        super().__init__()
+        self.encoder = nn.Module()
+        sizes = [2] + channels
+        self.encoder.stack_blocks = nn.ModuleList(
+            [ImpalaStack(i, o) for i, o in zip(sizes[:-1], sizes[1:])])
+        for _ in channels:
+            side = (side + 1) // 2
+        self.encoder.mlp = nn.Linear(channels[-1] * side * side, d)
+        self.encoder.final_ln = nn.LayerNorm(d)
+        self.predictor = nn.Module()
+        self.predictor.rnn = nn.GRU(2, d)
+        self.regularizer = nn.Module()
+        self.regularizer.idm_loss_fn = nn.Module()
+        self.regularizer.idm_loss_fn.idm = nn.Module()
+        self.regularizer.idm_loss_fn.idm.model = nn.Sequential(
+            nn.Linear(2 * d, hidden), nn.ReLU(), nn.Linear(hidden, hidden), nn.ReLU(), nn.Linear(hidden, 2))
+        if project:
+            self.regularizer.projector = nn.Module()
+            self.regularizer.projector.net = nn.Sequential(
+                nn.Linear(d, 4 * d), nn.BatchNorm1d(4 * d), nn.ReLU(), nn.Linear(4 * d, 4 * d, bias=False))
+        self.first_only = project
+
+    def encode(self, x):
+        out = []
+        for t in range(x.shape[2]):
+            h = x[:, :, t]
+            for stack in self.encoder.stack_blocks:
+                h = stack(h)
+            out.append(self.encoder.final_ln(self.encoder.mlp(F.relu(h).flatten(1))))
+        return torch.stack(out, 1)
+
+    def unroll(self, state, actions):
+        """JEPA.unroll in autoregressive mode, without the first state."""
+        out = []
+        for t in range(actions.shape[2]):
+            _, h = self.predictor.rnn(actions[None, :, :, t], state[None].contiguous())
+            state = self.encoder.final_ln(h)[0]
+            out.append(state)
+        return torch.stack(out, 1)
+
+    def losses(self, x, actions, nsteps):
+        """The terms, and their sum with train.yaml's weights."""
+        z = self.encode(x)
+        b, t, d = z.shape
+        flat = z.reshape(-1, d)
+        if hasattr(self.regularizer, "projector"):
+            flat = self.regularizer.projector.net(flat)
+        if self.first_only:
+            flat = flat.view(b, t, -1)[:, 0]
+        std, cov = hinge_std(flat), covariance(flat)
+        sim = (z[:, 1:] - z[:, :-1]).pow(2).mean()
+        found = self.regularizer.idm_loss_fn.idm.model(torch.cat([z[:, :-1], z[:, 1:]], 2))
+        idm = F.mse_loss(found, actions[:, :, :-1].transpose(1, 2))
+        ahead = self.unroll(z[:, 0], actions[:, :, :nsteps])
+        pred = sum(F.mse_loss(ahead[:, i], z[:, i + 1]) / nsteps for i in range(nsteps))
+        return torch.stack([pred + 16 * std + 8 * cov + 12 * sim + idm, pred, std, cov, sim, idm])
+
+
+# The two-rooms world: what eb_jepa/datasets/two_rooms computes for one dot,
+# with its default sizes, and with the noise as an argument.
+LOW, HIGH, SPACE = 4, 60, 4
+
+
+def crossing(p, q, axis, line):
+    a = (q[1] - p[1]) / (q[0] - p[0])
+    b = p[1] - a * p[0]
+    return a * line + b if axis == 0 else (line - b) / a
+
+
+def walk(p, action, wall, door):
+    """WallDataset.generate_transitions, one step."""
+    q = p + action
+    for border in LOW, HIGH:
+        if (torch.sign(p - border) * torch.sign(q - border) <= 0).any():
+            return p
+    left, right = wall - 1, wall + 1
+    for end, up in (door + SPACE, 1), (door - SPACE, -1):
+        if (p[1] - end) * (q[1] - end) < 0 and (q[1] - p[1]) * up > 0 and left < crossing(p, q, 1, end) < right:
+            return p
+    in_p, in_q = left <= p[0] <= right, left <= q[0] <= right
+    if in_p != in_q or ((p[0] <= right) != (q[0] <= right) and (p[0] >= left) != (q[0] >= left)):
+        for x in left, right:
+            if (x - p[0]) * (x - q[0]) < 0 and not door - SPACE <= crossing(p, q, 0, x) <= door + SPACE:
+                return p
+    return q
+
+
+def bump(p, action, wall, door, noise):
+    """DotWall._calculate_next_position with check_wall_intersect."""
+    q = p + action
+    left, right = wall - 1, wall + 1
+    for end, up in (door + SPACE, 1), (door - SPACE, -1):
+        if (q[1] - p[1]) * up > 0 and (q[1] - end) * up > 0 and (p[1] - end) * up < 0:
+            x = crossing(p, q, 1, end)
+            if left <= x <= right:
+                return torch.stack([x + noise[0], end - up * noise[1].abs()])
+    walls = [[LOW, HIGH], [LOW, HIGH]]
+    walls[0][1 if wall > p[0] else 0] = left if wall > p[0] else right
+    hits = []
+    for axis in 0, 1:
+        for line in walls[axis]:
+            if torch.sign(p[axis] - line) * torch.sign(q[axis] - line) <= 0.1:
+                other = crossing(p, q, axis, line)
+                if line in (left, right) and axis == 0 and abs(other - door) <= SPACE:
+                    continue
+                hit = torch.stack([other.new_tensor(line), other][:: 1 if axis == 0 else -1])
+                n = noise.clone()
+                n[axis] = n[axis].abs() * torch.sign(p[axis] - line)
+                hits.append((torch.norm(p - hit), hit + n))
+                break
+    if not hits:
+        return q
+    out = hits[0][1] if len(hits) == 1 or hits[0][0] < hits[1][0] else hits[1][1]
+    for axis in 0, 1:
+        lo, hi = walls[axis]
+        out[axis] = lo + 0.3 if out[axis] <= lo else hi - 0.3 if out[axis] >= hi else out[axis]
+    return out
+
+
+def two_rooms():
+    # Moves that often meet something: long, from near a wall or the door.
+    n = 240
+    layout = torch.stack([torch.randint(20, 45, (n,)), torch.randint(10, 55, (n,))], 1)
+    at = LOW + 0.01 + (HIGH - LOW - 0.02) * torch.rand(n, 2, dtype=torch.float64)
+    at[: n // 2, 0] = layout[: n // 2, 0] + 6 * torch.rand(n // 2, dtype=torch.float64) - 3
+    at[: n // 2, 1] = layout[: n // 2, 1] + 11 * torch.rand(n // 2, dtype=torch.float64) - 5.5
+    at[n // 2 : 3 * n // 4] = 32 + (28 - 3 * torch.rand(n // 4, 2, dtype=torch.float64)) * (
+        torch.randint(0, 2, (n // 4, 2)) * 2 - 1)
+    at.clamp_(LOW + 0.01, HIGH - 0.01)
+    actions, noise = 3 * torch.randn(n, 2, dtype=torch.float64), 0.5 * torch.randn(n, 2, dtype=torch.float64)
+    put("rooms/layout", layout.int()), put("rooms/at", at), put("rooms/actions", actions), put("rooms/noise", noise)
+    cases = [(at[i], actions[i], layout[i, 0].item(), layout[i, 1].item()) for i in range(n)]
+    put("rooms/walk", torch.stack([walk(*c) for c in cases]))
+    put("rooms/bump", torch.stack([bump(*c, noise[i]) for i, c in enumerate(cases)]))
+
+    # A smaller world, to keep the images small.
+    side, border, wall, door = 33, 3, 15, 20
+    at = torch.tensor([[7.0, 9.0], [15.3, 20.8], [2.1, 30.2]])
+    y, x = torch.meshgrid(torch.arange(side), torch.arange(side), indexing="ij")
+    d = torch.stack([x, y], -1)[None] - at[:, None, None]
+    dots = (torch.exp(-d.norm(dim=-1).pow(2) / (2 * 1.3 * 1.3)) * 255).clamp(0, 255).to(torch.uint8)
+    walls = ((x - wall).abs() <= 1) & ((y - door).abs() > SPACE)
+    for line in border - 1, side - border:
+        walls = walls | (x == line) | (y == line)
+    video = torch.stack([dots, (walls * 255).to(torch.uint8).expand_as(dots)])[None]
+    put("rooms/dots", at), put("rooms/video", video)
+    x = video[:, :, :2].float()
+    x = x - x.amin((-2, -1), keepdim=True)
+    x = x / (x.amax((-2, -1), keepdim=True) + 1e-6)
+    mean, std = torch.tensor([0.0026, 0.0989]), torch.tensor([0.0369, 0.2986]) + 1e-6
+    put("rooms/normalized", (x - mean.view(1, 2, 1, 1, 1)) / std.view(1, 2, 1, 1, 1))
+
+
+def planning():
+    # Rounds of CEMPlanner and MPPIPlanner, after the actions are drawn.
+    actions = torch.randn(5, 12, 2, dtype=torch.float64)  # T, B, A
+    cost = 200 * torch.rand(12, dtype=torch.float64)
+    put("plan/actions", actions.transpose(0, 1)), put("plan/cost", cost)
+    best = torch.topk(-cost, 4).indices
+    elite, elite_loss = actions[:, best], cost[best]
+    put("plan/cem_mean", elite.mean(1)), put("plan/cem_std", elite.std(1))
+    score = torch.exp(0.005 * (cost.min() - elite_loss))
+    score /= score.sum()
+    mean = (score[None, :, None] * elite).sum(1) / (score.sum() + 1e-9)
+    put("plan/mppi_mean", mean)
+    put("plan/mppi_std", torch.sqrt((score[None, :, None] * (elite - mean[:, None]) ** 2).sum(1) / (score.sum() + 1e-9)))
+
+
+def ac_video_jepa():
+    # Few channels and a side that does not halve evenly. In float64,
+    # because the projector's normalization cancels most of a gradient and
+    # leaves PyTorch's float32 ones off by 2e-4.
+    for name, project in ("action", False), ("action_proj", True):
+        m = ActionModel([2, 3], 4, 11, 5, project).double()
+        x, a = torch.randn(3, 2, 5, 11, 11).double(), torch.randn(3, 2, 5).double()
+        module(name, m, x, a, call=lambda m, x, a: m.losses(x, a, 3))
+        m.eval()
+        put(f"{name}/states", m.encode(x))
+        put(f"{name}/ahead", m.unroll(m.encode(x)[:, 0], a))
+        for k in OUT:
+            if k.startswith(name + "/"):
+                OUT[k] = OUT[k].float()
+    head = nn.Module()
+    head.mlp = nn.Sequential(nn.Linear(4, 6), nn.ReLU(), nn.Linear(6, 2))
+    module("position", head, torch.randn(3, 5, 4), call=lambda m, x: m.mlp(x))
+
+
 if __name__ == "__main__":
     torch.manual_seed(0)
     functional()
@@ -570,7 +785,10 @@ if __name__ == "__main__":
     image_jepa()
     augment()
     vit()
-    video_jepa()  # a new group goes last, so that the others keep their values
+    video_jepa()
+    ac_video_jepa()
+    two_rooms()
+    planning()  # a new group goes last, so that the others keep their values
     path = pathlib.Path(__file__).parent.parent / "tests/data/torch.safetensors"
     save_file(OUT, path)
     print(f"{len(OUT)} tensors, {path.stat().st_size} bytes, torch {torch.__version__}")

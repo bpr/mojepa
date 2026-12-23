@@ -14,6 +14,8 @@ format = "mojo format mojepa tests examples"
 image-jepa = "mojo run -I . -I ../minigrad examples/image_jepa.mojo"
 # e.g. `pixi run video-jepa model.steps=2`; see examples/video_jepa.mojo
 video-jepa = "mojo run -I . -I ../minigrad examples/video_jepa.mojo"
+# e.g. `pixi run ac-video-jepa optim.epochs=3`; see examples/ac_video_jepa.mojo
+ac-video-jepa = "mojo run -I . -I ../minigrad examples/ac_video_jepa.mojo"
 # What PyTorch computes, for the tests (needs uv, which fetches PyTorch)
 fixtures = "uv run tools/gen_torch_fixtures.py"
 

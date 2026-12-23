@@ -24,6 +24,13 @@ changed as README.md's "Differences from PyTorch" describes:
     mojepa/moving_mnist.mojo    eb_jepa/datasets/moving_mnist.py
     mojepa/video_training.mojo, examples/video_jepa.mojo
                                 examples/video_jepa/
+    mojepa/ac_video_jepa.mojo   eb_jepa/architectures.py, eb_jepa/jepa.py,
+                                eb_jepa/losses.py, and
+                                eb_jepa/state_decoder.py
+    mojepa/two_rooms.mojo       eb_jepa/datasets/two_rooms/
+    mojepa/planning.mojo        eb_jepa/planning.py
+    mojepa/ac_video_training.mojo, examples/ac_video_jepa.mojo
+                                examples/ac_video_jepa/
     mojepa/augment.mojo         the choice of transforms in
                                 examples/image_jepa/dataset.py
 
