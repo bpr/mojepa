@@ -134,10 +134,13 @@ kernels() {
     done
 }
 
+# minigrad's tests run in this project's environment too, so that its own,
+# with the packages it builds, need not be installed.
 run_tests() { # DIRECTORY FILE
     local log
-    log="$PWD/$out/$(basename "$1")_$(basename "$2" .mojo).log"
-    (cd "$1" && capped timeout 900 pixi run test "$2") >"$log" 2>&1 ||
+    log="$PWD/$out/$(basename "$(realpath "$1")")_$(basename "$2" .mojo).log"
+    capped timeout 900 pixi run mojo run -I . -I "$1/tests" -I ../minigrad \
+        "$1/$2" >"$log" 2>&1 ||
         { healthy; stop "$1/$2 failed: see $log"; }
     healthy
     # Without a GPU the tests skip themselves, and pass.
