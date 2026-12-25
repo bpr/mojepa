@@ -125,10 +125,11 @@ minutes.
 **Planning takes a while on the CPU.** Each action tries 200 sequences of 90
 actions 20 times over, which takes 0.5 to 0.6 seconds on 8 cores, and less
 near the end of an episode. By that, an evaluation of 20 episodes takes
-about half an hour; none has been run in full. It needs the cores to
-itself: beside other work, an action has taken 3 seconds and more. Turn it
-off with `meta.plan_every=0`, or make it smaller, with
-`meta.num_eval_episodes`, `planner.n_iters`, and `planner.num_samples`.
+about half an hour; none has been run in full. It is slower beside other
+work: with 12 other busy programs on 8 cores, an action usually takes 1 to 2
+seconds, and with more, 5 or so. Turn it off with `meta.plan_every=0`, or
+make it smaller, with `meta.num_eval_episodes`, `planner.n_iters`, and
+`planner.num_samples`.
 `planner.planner_name=cem` chooses the other planner.
 
 No full training run has been made yet.
