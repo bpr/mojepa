@@ -8,10 +8,12 @@ of actions it compares. `DEVICE` is cpu or cuda. The last line says what the
 steps took:
 
     RESULT model=.. batch=.. steps=.. loss=.. ms=.. buffers=.. held=.. staged=..
+    moved=..
 
 `ms` is the time of a step once everything is compiled. `buffers` is the
 most memory tensors had, in MiB, and `held` the most taken from the GPU's
-driver. `staged` counts the kernels the GPU left to the CPU.
+driver. `staged` counts the kernels the GPU left to the CPU, and `moved` the
+pages of GPU memory moved because there was no more.
 
 With `kernels=DIR` it writes the GPU's program for each kernel it has run to
 that directory, for `ptxas` to check. That needs no GPU. With `minutes=N` it
@@ -113,15 +115,17 @@ struct Check(Movable):
                 )
         var ms = Float64(perf_counter_ns() - start) / 1e6
         var held = 0
+        var moved = 0
         if self.device == "cuda":
             held = cuda()[].allocated_peak // MIB
+            moved = cuda()[].pages_moved
         ref stats = graph()[].stats
         print(
             t"RESULT model={self.model} batch={self.batch}"
             t" steps={calls * per_call} loss={loss}"
             t" ms={ms / Float64(calls * per_call)}"
             t" buffers={stats.bytes_peak // MIB} held={held}"
-            t" staged={stats.kernels_staged}"
+            t" staged={stats.kernels_staged} moved={moved}"
         )
 
 

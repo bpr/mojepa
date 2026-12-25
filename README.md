@@ -53,7 +53,7 @@ pixi run image-jepa meta.load_model=true               # go on after a stop
 It writes `log.csv` and checkpoints to `runs/image_jepa` (`meta.out_dir`).
 On 8 cores the default takes two to three days and 4 GB of memory. On an
 NVIDIA GPU, add `meta.device=cuda`: about 4 hours on an RTX 5070 Ti, where
-it held up to 9 GB before minigrad came to need less (not measured since).
+it holds about 3 GB.
 For a quick look, make it smaller:
 
 ```sh
@@ -71,8 +71,7 @@ pixi run image-jepa model.type=vit_s data.batch_size=512 \
     meta.out_dir=runs/vit_s
 ```
 
-By its use at smaller batches on the CPU, ViT-S needed 7 to 8 GB of memory
-at this batch size before minigrad came to need less (not measured since).
+At this batch size ViT-S holds 5.5 GB of GPU memory.
 
 ## Training video_jepa
 
@@ -92,7 +91,8 @@ to `runs/video_jepa`.
 **Choose the batch size by memory.** The encoder keeps every frame at 64 x
 64, and a step takes about 0.7 GB for each clip of the batch: 0.9 GB at 1,
 1.6 GB at 2, and 3.0 GB at 4, measured on the CPU. eb_jepa's default of 64
-would take some 45 GB (PyTorch, at 4.1 GB for a batch of 4, some 60 GB).
+holds 39 GB of GPU memory, and takes 1.1 s per step on an RTX PRO 6000
+(PyTorch, at 4.1 GB for a batch of 4 on the CPU, would take some 60 GB).
 Smaller batches are not the same experiment. On 8 cores a step takes about
 half a second per clip, so an epoch of all 18,000 clips takes 2 to 3 hours;
 `data.train_limit` and `data.val_limit` shorten it.
@@ -117,22 +117,40 @@ measure of what it has learned. The log and checkpoints go to
 
 **Memory grows with the batch.** Measured on the CPU, the process takes 0.7
 GB at a batch of 8, 1.7 to 1.9 GB at 32 (PyTorch 1.2 GB), and 3.1 GB at 64,
-where the tensors themselves take 1.5 GB. By that, those of eb_jepa's
-default of 384 need some 9 GB; that has not been tried. At 32, a step takes
+where the tensors themselves take 1.5 GB. eb_jepa's default of 384 holds
+12.1 GB of GPU memory, or 9.2 with `MINIGRAD_CUDA_MEMORY=9400`, which costs
+time. At 32, a step takes
 0.6 to 0.7 seconds on 8 cores, and an epoch of 100,000 trajectories some 35
 minutes.
 
 **Planning takes a while on the CPU.** Each action tries 200 sequences of 90
 actions 20 times over, which takes 0.5 to 0.6 seconds on 8 cores, and less
 near the end of an episode. By that, an evaluation of 20 episodes takes
-about half an hour; none has been run in full. It is slower beside other
+about half an hour. It is slower beside other
 work: with 12 other busy programs on 8 cores, an action usually takes 1 to 2
 seconds, and with more, 5 or so. Turn it off with `meta.plan_every=0`, or
 make it smaller, with `meta.num_eval_episodes`, `planner.n_iters`, and
 `planner.num_samples`.
 `planner.planner_name=cem` chooses the other planner.
 
-No full training run has been made yet.
+**Result.** Trained with eb_jepa's settings on an RTX PRO 6000 (12 epochs of
+64 seconds), the model reached the goal in 48 of 50 episodes, or 96%; the
+[paper](https://arxiv.org/abs/2602.03604) reports 97%. That evaluation took
+20 minutes. A run at a batch of 64 instead of 384 reached it in 9 of 20.
+
+## On a cloud GPU
+
+`tools/gpu_cloud.py` runs a command on [Modal](https://modal.com), which
+bills by the second, with this checkout and `../minigrad` as they are:
+
+```sh
+uv tool install modal && modal setup                   # once
+modal run tools/gpu_cloud.py                           # tools/gpu_check.sh
+GPU=RTX-PRO-6000 MINUTES=30 modal run tools/gpu_cloud.py --command "..."
+```
+
+Start several a few seconds apart, as Modal limits how often. `modal billing
+report --for today` shows what they cost.
 
 ## Developing
 
