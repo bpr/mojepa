@@ -29,7 +29,7 @@ from .image_training import _fixed, _positive
 from .losses import VCLoss
 from .metrics import average_precision
 from .modes import eval_mode
-from .moving_mnist import MovingMnist
+from .moving_mnist import MovingMnist, VideoBatch
 from .optim import AdamW, ParamGroup
 from .state import StateDict
 from .video_jepa import CONTEXT, DetHead, ImageDecoder, VideoJEPA
@@ -264,13 +264,19 @@ struct VideoTrainer(Movable):
         if steps == 0:
             raise Error("VideoTrainer: no clips to train on")
         var sums = List[Float64](length=6, fill=0.0)
+        var start = perf_counter_ns()
+        var batch = data.batch(batches[0])
         var before = Tensor.training()
         Tensor.train(True)
-        var start = perf_counter_ns()
         for step in range(steps):
             var values: List[Float64]
             try:
-                values = self._step(data, batches[step])
+                var read = self._step(batch)
+                # A GPU computes the step while the CPU makes the next batch.
+                # Reading the results waits for it.
+                if step + 1 < steps:
+                    batch = data.batch(batches[step + 1])
+                values = [t.item() for t in read]
             except e:
                 Tensor.train(before)
                 raise e^
@@ -307,11 +313,9 @@ struct VideoTrainer(Movable):
             detection=sums[5] / n,
         )
 
-    def _step(
-        mut self, data: MovingMnist, chosen: List[Int]
-    ) raises -> List[Float64]:
-        """Trains on one batch. Returns the fields of `VideoMetrics`."""
-        var batch = data.batch(chosen)
+    def _step(mut self, batch: VideoBatch) raises -> List[Tensor]:
+        """Trains on one batch. Returns the fields of `VideoMetrics`, which
+        a GPU may still be computing."""
         var video = batch.video.to(self.config.device)
         var digits = batch.digits.to(self.config.device)
         var vc = VCLoss(self.config.std_coeff, self.config.cov_coeff)
@@ -336,7 +340,7 @@ struct VideoTrainer(Movable):
             detection,
         ]
         self.optimizer.step(read)
-        return [t.item() for t in read]
+        return read^
 
     def evaluate(self, data: MovingMnist) raises -> VideoEvaluation:
         """Predicts clips to their end from their first two frames, and

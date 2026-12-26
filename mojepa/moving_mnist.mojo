@@ -10,6 +10,7 @@ the same ones, which NumPy's generator chose.
 from std.memory import ArcPointer
 
 from minigrad import DT, Tensor
+from minigrad.runtime.pool import run_parallel
 
 from .augment import Random
 from .video_jepa import MAP_SIDE
@@ -186,6 +187,9 @@ struct MovingMnist(Movable, Sized):
     def batch(self, indices: List[Int]) raises -> VideoBatch:
         """Takes some clips.
 
+        Threads share the clips among them. The result does not depend on
+        their number.
+
         Args:
             indices: Which ones.
 
@@ -199,25 +203,32 @@ struct MovingMnist(Movable, Sized):
         var t = self.frames()
         if b == 0:
             raise Error("MovingMnist: a batch of no clips")
+        var clips = List[Int](capacity=b)
+        for i in indices:
+            if not 0 <= i < len(self):
+                raise Error(t"MovingMnist: clip {i} of {len(self)}")
+            clips.append(self.clips[i])
         var video = Tensor.empty([b, 1, t, FRAME_SIDE, FRAME_SIDE], DT.float32)
-        var pixel = video.data_ptr().unsafe_bitcast[Float32]()
-        var digits = List[Float64](capacity=b * t * MAP_SIDE * MAP_SIDE)
-        for i in range(b):
-            if not 0 <= indices[i] < len(self):
-                raise Error(t"MovingMnist: clip {indices[i]} of {len(self)}")
-            var clip = self.clips[indices[i]]
-            for j in range(t):
-                var at = self.videos[].offset(clip // 2, clip % 2 * t + j)
-                var frame = Span(self.videos[].pixels)[at : at + FRAME_BYTES]
-                # SAFETY: `video` has room for `b * t` frames.
-                var row = pixel.unsafe_offset((i * t + j) * FRAME_BYTES)
-                for k in range(FRAME_BYTES):
-                    row.unsafe_offset(k)[] = Float32(frame[k]) / 255.0
-                for cell in digit_map(frame):
-                    digits.append(Float64(Int(cell)))
-        return VideoBatch(
-            video, Tensor.from_list(digits, [b, t, MAP_SIDE, MAP_SIDE])
+        var digits = Tensor.empty([b, t, MAP_SIDE, MAP_SIDE], DT.float32)
+        # The tasks read this through an address, which does not keep it
+        # alive: the last line does.
+        var jobs = List[_Clips]()
+        jobs.append(
+            _Clips(
+                self.videos,
+                clips^,
+                video.data_ptr().unsafe_bitcast[Float32](),
+                digits.data_ptr().unsafe_bitcast[Float32](),
+                List[Bool](length=b, fill=False),
+            )
         )
+        run_parallel[_copy_clip](Int(jobs.unsafe_ptr()), b)
+        for i in range(b):
+            if not jobs[0].done[i]:
+                raise Error(t"MovingMnist: clip {indices[i]} was not copied")
+        var out = VideoBatch(video, digits)
+        _ = jobs^
+        return out^
 
     def order(self, seed: Int, epoch: Int) -> List[Int]:
         """Shuffles the clips for an epoch.
@@ -233,6 +244,46 @@ struct MovingMnist(Movable, Sized):
         var random = Random(seed, epoch)
         random.shuffle(out)
         return out^
+
+
+@fieldwise_init
+struct _Clips(Movable):
+    """A batch in the making. Each task has its own element of `clips` and
+    `done`, and its own rows of the tensors."""
+
+    var videos: ArcPointer[Videos]
+    var clips: List[Int]
+    var video: MutPointer[Float32, MutUntrackedOrigin]
+    """The elements of the batch's `video`: tasks do not touch the tensors
+    themselves."""
+    var digits: MutPointer[Float32, MutUntrackedOrigin]
+    """The elements of its `digits`."""
+    var done: List[Bool]
+
+
+def _copy_clip(ctx: Int, i: Int):
+    """Writes clip `i` of the `_Clips` at `ctx`, and its maps of digits."""
+    # SAFETY: `MovingMnist.batch` keeps the job alive until all tasks end.
+    var job = MutPointer[_Clips, MutUntrackedOrigin](unsafe_from_address=ctx)
+    ref videos = job[].videos[]
+    var clip = job[].clips[i]
+    var t = videos.frames // 2
+    try:
+        for j in range(t):
+            var at = videos.offset(clip // 2, clip % 2 * t + j)
+            var frame = Span(videos.pixels)[at : at + FRAME_BYTES]
+            # SAFETY: the tensors have room for `t` frames and maps of each
+            # clip.
+            var row = job[].video.unsafe_offset((i * t + j) * FRAME_BYTES)
+            for k in range(FRAME_BYTES):
+                row.unsafe_offset(k)[] = Float32(frame[k]) / 255.0
+            var cells = digit_map(frame)
+            var map = job[].digits.unsafe_offset((i * t + j) * len(cells))
+            for k in range(len(cells)):
+                map.unsafe_offset(k)[] = Float32(Int(cells[k]))
+        job[].done[i] = True
+    except:
+        pass  # `done` tells: a task cannot raise.
 
 
 @fieldwise_init

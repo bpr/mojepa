@@ -54,6 +54,14 @@ It writes `log.csv` and checkpoints to `runs/image_jepa` (`meta.out_dir`).
 On 8 cores the default takes two to three days and 4 GB of memory. On an
 NVIDIA GPU, add `meta.device=cuda`: about 4 hours on an RTX 5070 Ti, where
 it holds about 3 GB.
+
+**Result.** With the default settings, on an A10 and with
+`MINIGRAD_MATMUL_PRECISION=medium`, the linear probe gets 89.5% of the test
+images right after 300 epochs (one seed). eb_jepa
+[reports](https://github.com/facebookresearch/eb_jepa/tree/main/examples/image_jepa)
+90.1% for the best settings of its search with this loss. The run took 6.7
+hours and cost $11 (see "On a cloud GPU").
+
 For a quick look, make it smaller:
 
 ```sh
@@ -91,8 +99,9 @@ to `runs/video_jepa`.
 **Choose the batch size by memory.** The encoder keeps every frame at 64 x
 64, and a step takes about 0.7 GB for each clip of the batch: 0.9 GB at 1,
 1.6 GB at 2, and 3.0 GB at 4, measured on the CPU. eb_jepa's default of 64
-holds 39 GB of GPU memory, and takes 1.1 s per step on an RTX PRO 6000
-(PyTorch, at 4.1 GB for a batch of 4 on the CPU, would take some 60 GB).
+holds 39 GB of GPU memory, and takes 1.03 s per step on an RTX PRO 6000, or
+0.89 s with `MINIGRAD_MATMUL_PRECISION=medium`. (PyTorch, at 4.1 GB for a
+batch of 4 on the CPU, would take some 60 GB.)
 Smaller batches are not the same experiment. On 8 cores a step takes about
 half a second per clip, so an epoch of all 18,000 clips takes 2 to 3 hours;
 `data.train_limit` and `data.val_limit` shorten it.
@@ -155,11 +164,11 @@ report --for today` shows what they cost. Give a long run `--detach` and
 volume get mojepa-runs NAME` fetches what it wrote.
 
 The processors there are several times slower than a desktop's, so what the
-CPU does counts. `image_jepa` makes its random views in several threads, and
-the next batch's while the GPU computes. With that and
+CPU does counts. `image_jepa` and `video_jepa` make a batch in several
+threads, and the next one while the GPU computes. With that and
 `MINIGRAD_MATMUL_PRECISION=medium`, which rounds the operands of products to
-`bfloat16` as eb_jepa's autocast does, a step at 256 takes 0.41 s on an A10
-and 0.30 s on an RTX PRO 6000.
+`bfloat16` as eb_jepa's autocast does, a step of `image_jepa` at 256 takes
+0.41 s on an A10 and 0.30 s on an RTX PRO 6000.
 
 ## Developing
 
@@ -241,10 +250,8 @@ it without a GPU.
 
 ## Next
 
-1. The first full training run of `image_jepa`, on the GPU.
-2. A training run with a ViT backbone.
-3. A training run of `video_jepa`.
-4. A training run of `ac_video_jepa`, on a GPU, where planning can keep up.
+1. A full training run of `video_jepa`.
+2. A training run of `image_jepa` with a ViT backbone.
 
 ## License
 
