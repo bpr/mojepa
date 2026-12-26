@@ -3,7 +3,7 @@
 from std.testing import TestSuite, assert_equal, assert_raises, assert_true
 
 from fixtures import Case, vector
-from minigrad import Tensor
+from minigrad import DT, Tensor, autocast
 from mojepa import (
     adaptive_avg_pool2d,
     binary_cross_entropy,
@@ -34,6 +34,26 @@ def test_gelu() raises:
     var x = c.input("x")
     c.backward(gelu(x))
     c.close(x.grad(), "d_x", 4e-6)
+
+
+def test_16_bits() raises:
+    """In 16 bits, a function rounds its result only."""
+    var x = (Tensor.randn(300) * 2.0).cast(DT.bfloat16).realize()
+    var wide = x.float().contiguous().realize()
+    var y = gelu(x)
+    assert_true(y.dtype() == DT.bfloat16)
+    assert_equal(y.tolist(), gelu(wide).cast(DT.bfloat16).tolist())
+    var loss = mse_loss(x, y)
+    assert_true(loss.dtype() == DT.float32)
+    assert_equal(loss.item(), mse_loss(wide, y.float()).item())
+    with autocast():
+        var up = conv_transpose2d(
+            Tensor.randn(2, 3, 4, 4),
+            Tensor.randn(3, 5, 2, 2),
+            Tensor.ones(5),
+            stride=2,
+        )
+        assert_true(up.dtype() == DT.bfloat16)
 
 
 def test_mse_loss() raises:

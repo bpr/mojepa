@@ -21,12 +21,12 @@ from std.os.path import exists
 from std.time import perf_counter_ns
 from std.utils.numerics import isfinite
 
-from minigrad import DT, Device, Tensor
+from minigrad import DT, Device, Tensor, autocast
 
-from .ac_video_jepa import ActionJEPA, ActionLoss, PositionHead
+from .ac_video_jepa import ActionJEPA, ActionLoss, ActionTerms, PositionHead
 from .augment import Random
 from .functional import mse_loss
-from .image_training import _fixed, _positive
+from .image_training import _fixed, _flag, _positive
 from .optim import AdamW, ParamGroup, clip_grad_norm
 from .planning import (
     PlannerConfig,
@@ -88,6 +88,9 @@ struct ActionConfig(Copyable):
     latest is always saved."""
     var progress_every: Int
     """The steps between lines on progress within an epoch; 0 for none."""
+    var use_amp: Bool
+    """Whether the model and its loss compute products in `bfloat16`
+    (`minigrad.autocast`)."""
     var device: Device
     """Where the model is trained."""
     var out_dir: String
@@ -115,6 +118,7 @@ struct ActionConfig(Copyable):
         self.episode_steps = 200
         self.save_every = 1
         self.progress_every = 10
+        self.use_amp = True
         self.device = Device.CPU
         self.out_dir = "runs/ac_video_jepa"
 
@@ -196,6 +200,14 @@ struct ActionConfig(Copyable):
             self.progress_every = atol(value)
         elif key == "logging.save_every_n_epochs":
             self.save_every = atol(value)
+        elif key == "training.use_amp":
+            self.use_amp = _flag(key, value)
+        elif key == "training.dtype":
+            if value != "bfloat16":
+                raise Error(
+                    t"{key}={value}: only bfloat16 (float16 would need the"
+                    t" loss scaled)"
+                )
         elif key == "meta.device":
             self.device = Device.named(value)
         elif key == "meta.out_dir":
@@ -368,7 +380,10 @@ struct ActionTrainer(Movable):
         var actions = batch.actions.to(c.device)
         var locations = batch.locations.to(c.device)
 
-        var terms = self.model.loss(video, actions, c.steps, c.weights)
+        var amp = c.use_amp
+        var terms: ActionTerms
+        with autocast(enabled=amp):
+            terms = self.model.loss(video, actions, c.steps, c.weights)
         self.optimizer.zero_grad()
         terms.loss.backward()
         # As in eb_jepa, `encoder.final_ln` counts in both norms, and is
@@ -392,11 +407,13 @@ struct ActionTrainer(Movable):
 
         # The head sees the first observations, as the new weights
         # represent them.
-        var states = self.model.encode(video.slice(2, 0, 1)).detach()
-        var position = (
-            mse_loss(self.head(states), locations.slice(1, 0, 1))
-            * location_mse_scale()
-        )
+        var position: Tensor
+        with autocast(enabled=amp):
+            var states = self.model.encode(video.slice(2, 0, 1)).detach()
+            position = (
+                mse_loss(self.head(states), locations.slice(1, 0, 1))
+                * location_mse_scale()
+            )
         self.head_optimizer.zero_grad()
         position.backward()
         self.head_optimizer.step([position])
@@ -562,13 +579,6 @@ def report_planning(e: PlanningEvaluation, seconds: Float64):
         ),
         flush=True,
     )
-
-
-def _flag(key: String, value: String) raises -> Bool:
-    """`value` as a truth value."""
-    if value != "true" and value != "false":
-        raise Error(t"{key}={value}: not true or false")
-    return value == "true"
 
 
 def _log(

@@ -30,6 +30,8 @@ def erf(x: Tensor) raises -> Tensor:
     Raises:
         Error: If the graph cannot be built.
     """
+    if x.dtype().is_half():
+        return erf(x.float()).cast(x.dtype())
     # Not `x.sign()`, which is 0 at 0 and would lose the gradient there.
     var sign = x.lt(0.0).where(-1.0, 1.0)
     var t = (x * sign * 0.3275911 + 1.0).reciprocal()
@@ -58,6 +60,8 @@ def gelu(x: Tensor) raises -> Tensor:
     Raises:
         Error: If the graph cannot be built.
     """
+    if x.dtype().is_half():
+        return gelu(x.float()).cast(x.dtype())
     # Differentiating the formula would keep each of its intermediate values
     # for the backward pass, about ten times the size of `x`. The slope,
     # `cdf + x * pdf`, is computed here instead, and multiplies a zero whose
@@ -73,7 +77,8 @@ def gelu(x: Tensor) raises -> Tensor:
 
 
 def mse_loss(a: Tensor, b: Tensor) raises -> Tensor:
-    """Computes the mean squared difference of two tensors.
+    """Computes the mean squared difference of two tensors, 16-bit floats
+    in `float32`, as in PyTorch's autocast.
 
     Args:
         a: A tensor.
@@ -88,7 +93,9 @@ def mse_loss(a: Tensor, b: Tensor) raises -> Tensor:
     """
     if a.shape() != b.shape():
         raise Error(t"mse_loss of shapes {a.shape()} and {b.shape()}")
-    return (a - b).square().mean()
+    var x = a.float() if a.dtype().is_half() else a
+    var y = b.float() if b.dtype().is_half() else b
+    return (x - y).square().mean()
 
 
 def binary_cross_entropy(p: Tensor, target: Tensor) raises -> Tensor:
@@ -344,5 +351,6 @@ def conv_transpose2d(
         )
         y = spread.conv2d(weight.permute(1, 0, 2, 3).flip(2, 3))
     if case .some(b) = bias:
-        return y + b.reshape(1, ws[1], 1, 1)
+        # Autocast may have computed `y` in 16 bits.
+        return y + b.cast(y.dtype()).reshape(1, ws[1], 1, 1)
     return y

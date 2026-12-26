@@ -22,7 +22,7 @@ from std.os.path import exists
 from std.time import perf_counter_ns
 from std.utils.numerics import isfinite
 
-from minigrad import DT, Device, Tensor
+from minigrad import DT, Device, Tensor, autocast
 from minigrad.nn import Linear, Module
 
 from .cifar10 import Cifar10, ViewBatch
@@ -86,6 +86,9 @@ struct ImageConfig(Copyable):
     var save_every: Int
     """The epochs between checkpoints that are kept; 0 for none. The
     latest is always saved."""
+    var use_amp: Bool
+    """Whether the model and its loss compute products in `bfloat16`
+    (`minigrad.autocast`)."""
     var device: Device
     """Where the model is trained."""
     var out_dir: String
@@ -114,6 +117,7 @@ struct ImageConfig(Copyable):
         self.min_lr = 0.0
         self.log_every = 20
         self.save_every = 50
+        self.use_amp = True
         self.device = Device.CPU
         self.out_dir = "runs/image_jepa"
 
@@ -140,9 +144,7 @@ struct ImageConfig(Copyable):
         elif key == "model.width":
             self.width = _positive(key, value)
         elif key == "model.use_projector":
-            if value not in ("true", "false"):
-                raise Error(t"{key}={value}: not true or false")
-            self.use_projector = value == "true"
+            self.use_projector = _flag(key, value)
         elif key == "model.proj_hidden_dim":
             self.proj_hidden_dim = _positive(key, value)
         elif key == "model.proj_output_dim":
@@ -175,6 +177,14 @@ struct ImageConfig(Copyable):
             self.log_every = atol(value)
         elif key == "logging.save_every":
             self.save_every = atol(value)
+        elif key == "training.use_amp":
+            self.use_amp = _flag(key, value)
+        elif key == "training.dtype":
+            if value != "bfloat16":
+                raise Error(
+                    t"{key}={value}: only bfloat16 (float16 would need the"
+                    t" loss scaled)"
+                )
         elif key == "meta.device":
             self.device = Device.named(value)
         elif key == "meta.out_dir":
@@ -188,6 +198,13 @@ def _positive(key: String, value: String) raises -> Int:
     if n < 1:
         raise Error(t"{key}={value}: not positive")
     return n
+
+
+def _flag(key: String, value: String) raises -> Bool:
+    """`value` as a truth value."""
+    if value != "true" and value != "false":
+        raise Error(t"{key}={value}: not true or false")
+    return value == "true"
 
 
 def _backbone(config: ImageConfig) raises -> AnyBackbone:
@@ -457,23 +474,27 @@ struct ImageTrainer(Movable):
         computing."""
         var device = self.config.device
         var labels = batch.labels.to(device)
-        var a = self.model(batch.view1.to(device))
-        var b = self.model(batch.view2.to(device))
+        var features: Tensor
         var loss: Tensor
         var terms: List[Tensor]
-        if self.config.loss == "bcs":
-            var l = self.bcs(a.projections, b.projections)
-            loss = l.loss
-            terms = [l.invariance, l.bcs]
-        else:
-            var vicreg = VICRegLoss(
-                std_coeff=self.config.std_coeff,
-                cov_coeff=self.config.cov_coeff,
-            )
-            var l = vicreg(a.projections, b.projections)
-            loss = l.loss
-            terms = [l.invariance, l.variance, l.covariance]
-        var scores = self.probe(a.features.detach())
+        with autocast(enabled=self.config.use_amp):
+            var a = self.model(batch.view1.to(device))
+            var b = self.model(batch.view2.to(device))
+            features = a.features
+            if self.config.loss == "bcs":
+                var l = self.bcs(a.projections, b.projections)
+                loss = l.loss
+                terms = [l.invariance, l.bcs]
+            else:
+                var vicreg = VICRegLoss(
+                    std_coeff=self.config.std_coeff,
+                    cov_coeff=self.config.cov_coeff,
+                )
+                var l = vicreg(a.projections, b.projections)
+                loss = l.loss
+                terms = [l.invariance, l.variance, l.covariance]
+        # The probe is trained in `float32`, as in eb_jepa.
+        var scores = self.probe(features.detach().float())
         var probe_loss = scores.sparse_categorical_crossentropy(labels)
         var right = scores.detach().argmax(1).eq(labels).int().sum()
 
@@ -509,7 +530,9 @@ struct ImageTrainer(Movable):
                 var x = batch.x.to(self.config.device)
                 var labels = batch.labels.to(self.config.device)
                 # The projector is not needed.
-                var scores = self.probe(self.model.backbone(x))
+                var scores: Tensor
+                with autocast(enabled=self.config.use_amp):
+                    scores = self.probe(self.model.backbone(x))
                 var l = scores.sparse_categorical_crossentropy(labels)
                 var r = scores.argmax(1).eq(labels).int().sum()
                 Tensor.realize_all([l, r])

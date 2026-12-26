@@ -52,11 +52,12 @@ pixi run image-jepa meta.load_model=true               # go on after a stop
 
 It writes `log.csv` and checkpoints to `runs/image_jepa` (`meta.out_dir`).
 On 8 cores the default takes two to three days and 4 GB of memory. On an
-NVIDIA GPU, add `meta.device=cuda`: about 4 hours on an RTX 5070 Ti, where
-it holds about 3 GB.
+NVIDIA GPU, add `meta.device=cuda`: about 4 hours on an RTX 5070 Ti, before
+mixed precision. It holds about 2 GB there, or 3 with
+`training.use_amp=false`.
 
-**Result.** With the default settings, on an A10 and with
-`MINIGRAD_MATMUL_PRECISION=medium`, the linear probe gets 89.5% of the test
+**Result.** With the default settings but `training.use_amp=false`, on an
+A10 and with `MINIGRAD_MATMUL_PRECISION=medium`, the linear probe gets 89.5% of the test
 images right after 300 epochs (one seed). eb_jepa
 [reports](https://github.com/facebookresearch/eb_jepa/tree/main/examples/image_jepa)
 90.1% for the best settings of its search with this loss. The run took 6.7
@@ -79,7 +80,7 @@ pixi run image-jepa model.type=vit_s data.batch_size=512 \
     meta.out_dir=runs/vit_s
 ```
 
-At this batch size ViT-S holds 5.5 GB of GPU memory.
+At this batch size ViT-S holds 4.8 GB of GPU memory.
 
 ## Training video_jepa
 
@@ -126,9 +127,9 @@ measure of what it has learned. The log and checkpoints go to
 
 **Memory grows with the batch.** Measured on the CPU, the process takes 0.7
 GB at a batch of 8, 1.7 to 1.9 GB at 32 (PyTorch 1.2 GB), and 3.1 GB at 64,
-where the tensors themselves take 1.5 GB. eb_jepa's default of 384 holds
-12.1 GB of GPU memory, or 9.2 with `MINIGRAD_CUDA_MEMORY=9400`, which costs
-time. At 32, a step takes
+where the tensors themselves take 1.5 GB. That was without mixed precision,
+which nearly halves the tensors. eb_jepa's default of 384 holds 6.7 GB of GPU
+memory, or 12.1 with `training.use_amp=false`. At 32, a step takes
 0.6 to 0.7 seconds on 8 cores, and an epoch of 100,000 trajectories some 35
 minutes.
 
@@ -165,10 +166,12 @@ volume get mojepa-runs NAME` fetches what it wrote.
 
 The processors there are several times slower than a desktop's, so what the
 CPU does counts. `image_jepa` and `video_jepa` make a batch in several
-threads, and the next one while the GPU computes. With that and
-`MINIGRAD_MATMUL_PRECISION=medium`, which rounds the operands of products to
-`bfloat16` as eb_jepa's autocast does, a step of `image_jepa` at 256 takes
-0.41 s on an A10 and 0.30 s on an RTX PRO 6000.
+threads, and the next one while the GPU computes. In mixed precision, the
+default of `image_jepa` and `ac_video_jepa`, a step of the first at 256 takes
+0.38 s on an A10, and one of the second at 384 takes 0.54 s. For what trains
+in `float32`, `MINIGRAD_MATMUL_PRECISION=medium` rounds only the operands of
+products to `bfloat16`: those steps then take 0.41 and 0.65 s, instead of
+0.56 and 0.73.
 
 ## Developing
 
@@ -231,7 +234,10 @@ a case to `tools/gen_torch_fixtures.py`.
 - `MultiheadAttention` is self-attention, without a mask, and
   `VisionTransformer` has no dropout and no classifier.
 - Training mode is global, not per module.
-- In `float32` only: no autocast.
+- Mixed precision (`training.use_amp`, on by default, as in eb_jepa) is in
+  `bfloat16` only: `float16` would need the loss scaled. eb_jepa evaluates
+  `image_jepa`'s probe in `float16`; here it is `bfloat16` too. As in
+  eb_jepa, `video_jepa` trains in `float32`.
 
 ## Trying a GPU
 

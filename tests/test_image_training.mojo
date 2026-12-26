@@ -4,8 +4,9 @@ and goes on from a checkpoint as if it had not stopped."""
 from std.os.path import exists
 from std.tempfile import TemporaryDirectory
 from std.testing import TestSuite, assert_equal, assert_raises, assert_true
+from std.utils.numerics import isfinite
 
-from minigrad import Device, Tensor, graph
+from minigrad import DT, Device, Tensor, graph
 from mojepa.augment import Random
 from mojepa.cifar10 import Cifar10
 from mojepa.image_training import ImageConfig, ImageTrainer
@@ -195,6 +196,8 @@ def test_gpu_agrees() raises:
     var test = _data(70, 2)
     for loss in ["vicreg", "bcs"]:
         var config = _config(String(loss), 3)
+        # Rounding to 16 bits magnifies the difference of the last bit.
+        config.set("training.use_amp", "false")
         var cpu = ImageTrainer(config)
         var a = cpu.train_epoch(train)
         var at_cpu = cpu.evaluate(test)
@@ -244,8 +247,33 @@ def test_run_writes_a_log_and_checkpoints() raises:
             assert_equal(len(lines[i].split(",")), 10)
 
 
+def test_mixed_precision() raises:
+    """With `bfloat16` products, eb_jepa's default, training goes nearly as
+    it does without them, and weights stay in `float32`."""
+    var train = _data(128, 1)
+    var test = _data(70, 2)
+    for loss in ["vicreg", "bcs"]:
+        var config = _config(String(loss), 3)
+        assert_true(config.use_amp)
+        var mixed = ImageTrainer(config)
+        config.set("training.use_amp", "false")
+        var full = ImageTrainer(config)
+        var a = mixed.train_epoch(train)
+        var b = full.train_epoch(train)
+        assert_true(a.loss != b.loss, "nothing was rounded")
+        assert_true(
+            abs(a.loss - b.loss) < 0.02 * b.loss, String(t"{a.loss}, {b.loss}")
+        )
+        assert_true(isfinite(mixed.evaluate(test).loss))
+        for p in mixed.model.parameters():
+            assert_true(p.dtype() == DT.float32)
+
+
 def test_errors() raises:
     var c = ImageConfig()
+    c.set("training.dtype", "bfloat16")
+    with assert_raises(contains="only bfloat16"):
+        c.set("training.dtype", "float16")
     with assert_raises(contains="no setting 'optim.lrr'"):
         c.set("optim.lrr", "1")
     with assert_raises(contains="not vicreg or bcs"):

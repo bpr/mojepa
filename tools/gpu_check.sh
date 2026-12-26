@@ -125,7 +125,8 @@ kernels() {
             "$(first "$model")" cpu "kernels=$dir" >"$log" 2>&1 ||
             stop "kernels of $model: see $log"
         bad=$(find "$dir" -name '*.ptx' -print0 | xargs -0 -P 4 -I {} sh -c \
-            "'$ptxas' --gpu-name sm_75 -o /dev/null {} >>'$log' 2>&1 ||
+            "gpu=sm_75; grep -q '^.target sm_80' {} && gpu=sm_80
+            '$ptxas' --gpu-name \$gpu -o /dev/null {} >>'$log' 2>&1 ||
                 echo {}")
         [ -z "$bad" ] || stop "these do not compile: $bad"
         say "kernels: $model: $(grep '^KERNELS' "$log" | cut -d' ' -f2-)"
@@ -157,6 +158,7 @@ tests() {
     fi
     run_tests ../minigrad tests/test_device.mojo
     run_tests ../minigrad tests/test_gpu_kernels.mojo
+    run_tests ../minigrad tests/test_autocast.mojo
     run_tests . tests/test_image_training.mojo
     run_tests . tests/test_video_training.mojo
     run_tests . tests/test_ac_video_training.mojo

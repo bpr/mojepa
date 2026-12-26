@@ -228,7 +228,8 @@ def epps_pulley(
         ts.append(t)
         normal.append(phi)
         weights.append(phi * step * (0.5 if i in (0, points - 1) else 1.0))
-    var dt = x.dtype()
+    # In at least `float32`, also where autocast made `x` a 16-bit float.
+    var dt = DT.float32 if x.dtype().is_half() else x.dtype()
     var at = x.device()
     var angle = x.unsqueeze(2) * Tensor.from_list(ts, [points], dt).to(at)
     var real = angle.cos().mean(0) - Tensor.from_list(normal, [points], dt).to(

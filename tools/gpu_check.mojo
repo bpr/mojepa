@@ -1,7 +1,7 @@
 """A few steps of a model at its full width, on made-up data, for
 `tools/gpu_check.sh`, which chooses the batch sizes:
 
-    gpu_check MODEL BATCH DEVICE [kernels=DIR | minutes=N]
+    gpu_check MODEL BATCH DEVICE [kernels=DIR | minutes=N] [SETTING=VALUE ...]
 
 `MODEL` is image, vit, video, ac, or planning, whose batch is the sequences
 of actions it compares. `DEVICE` is cpu or cuda. The last line says what the
@@ -17,7 +17,8 @@ pages of GPU memory moved because there was no more.
 
 With `kernels=DIR` it writes the GPU's program for each kernel it has run to
 that directory, for `ptxas` to check. That needs no GPU. With `minutes=N` it
-goes on for that long.
+goes on for that long. A `SETTING` is one of the model's training program,
+such as `training.use_amp`; planning has none.
 """
 
 from std.os import makedirs
@@ -26,7 +27,7 @@ from std.time import perf_counter_ns
 from std.utils.numerics import isfinite
 
 from minigrad import DT, Device, Tensor, graph
-from minigrad.runtime.contraction import choose_tiles, contraction_ptx
+from minigrad.runtime.contraction import Rounding, choose_tiles, contraction_ptx
 from minigrad.runtime.cuda import MIB, cuda
 from minigrad.runtime.gpu import _in_tiles, can_run
 from minigrad.runtime.kernel import runtime
@@ -67,22 +68,27 @@ struct Check(Movable):
     """Where to write the GPU's programs; empty for nowhere."""
     var minutes: Int
     """How long to go on; 0 for a few steps."""
+    var settings: List[String]
+    """Changes to the model's configuration, `name=value`."""
 
     def __init__(out self) raises:
         var args = argv()
-        if len(args) < 4 or len(args) > 5:
-            raise Error("usage: gpu_check MODEL BATCH DEVICE [OPTION]")
+        if len(args) < 4:
+            raise Error("usage: gpu_check MODEL BATCH DEVICE [OPTION ...]")
         self.model = String(args[1])
         self.batch = atol(String(args[2]))
         self.device = String(args[3])
         self.kernels = ""
         self.minutes = 0
-        if len(args) == 5:
-            var option = String(args[4])
+        self.settings = []
+        for i in range(4, len(args)):
+            var option = String(args[i])
             if option.startswith("kernels="):
                 self.kernels = String(option.removeprefix("kernels="))
             elif option.startswith("minutes="):
                 self.minutes = atol(String(option.removeprefix("minutes=")))
+            elif "." in option and "=" in option:
+                self.settings.append(option)
             else:
                 raise Error(t"unknown option '{option}'")
 
@@ -138,6 +144,9 @@ def _image(check: Check) raises:
     c.set("logging.log_every", "0")
     c.set("meta.out_dir", "")
     c.set("meta.device", check.device)
+    for setting in check.settings:
+        var at = setting.split("=", 1)
+        c.set(String(at[0]), String(at[1]))
     var random = Random(1)
     var n = STEPS_PER_CALL * check.batch
     var pixels = [UInt8(random.below(256)) for _ in range(3072 * n)]
@@ -158,6 +167,9 @@ def _video(check: Check) raises:
     c.set("logging.progress_every", "0")
     c.set("meta.out_dir", "")
     c.set("meta.device", check.device)
+    for setting in check.settings:
+        var at = setting.split("=", 1)
+        c.set(String(at[0]), String(at[1]))
     # Squares that stay where they are, in videos that make two clips each,
     # and one video for validation, which nothing uses.
     var random = Random(1)
@@ -189,6 +201,9 @@ def _ac(check: Check) raises:
     c.set("logging.log_every", "0")
     c.set("meta.out_dir", "")
     c.set("meta.device", check.device)
+    for setting in check.settings:
+        var at = setting.split("=", 1)
+        c.set(String(at[0]), String(at[1]))
     var trainer = ActionTrainer(c)
 
     def step() raises {mut trainer} -> Float64:
@@ -244,17 +259,20 @@ def _write_kernels(directory: String) raises:
             var swap = len(plan.cj) > len(plan.ci)
             var m = max(len(plan.ci), len(plan.cj))
             var n = min(len(plan.ci), len(plan.cj))
+            var a = plan.gemm_bdt if swap else plan.gemm_adt
+            var b = plan.gemm_adt if swap else plan.gemm_bdt
+            # On tensor cores, if both operands fit in 16 bits, and without
+            # them, as on older cards.
+            var exact = Rounding(
+                min(Rounding.exact_for(a).code, Rounding.exact_for(b).code)
+            )
             # As many processors as a small and as a large card have.
             for processors in [14, 70]:
-                write(
-                    contraction_ptx(
-                        choose_tiles(
-                            m, n, len(plan.ak), len(plan.cb), processors
-                        ),
-                        plan.gemm_bdt if swap else plan.dtype,
-                        plan.dtype if swap else plan.gemm_bdt,
+                for rounding in [Rounding.NONE, exact]:
+                    var tiles = choose_tiles(
+                        m, n, len(plan.ak), len(plan.cb), processors, rounding
                     )
-                )
+                    write(contraction_ptx(tiles, a, b, plan.stored))
         else:
             write(render(plan, choose_tiling(plan)))
     print(

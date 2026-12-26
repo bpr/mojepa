@@ -5,7 +5,7 @@ from std.os.path import exists
 from std.tempfile import TemporaryDirectory
 from std.testing import TestSuite, assert_equal, assert_raises, assert_true
 
-from minigrad import Device, Tensor, graph
+from minigrad import DT, Device, Tensor, graph
 from mojepa.ac_video_training import ActionConfig, ActionTrainer
 from fixtures import check_near, has_gpu
 
@@ -155,6 +155,8 @@ def test_gpu_agrees() raises:
         return
     var config = _config(2)
     config.set("data.size", "24")
+    # Rounding to 16 bits magnifies the difference of the last bit.
+    config.set("training.use_amp", "false")
     var cpu = ActionTrainer(config)
     var a = cpu.train_epoch()
     var ahead = cpu.evaluate_unroll()
@@ -184,8 +186,29 @@ def test_gpu_agrees() raises:
         assert_equal(_snapshot(cpu), _snapshot(gpu))
 
 
+def test_mixed_precision() raises:
+    """With `bfloat16` products, eb_jepa's default, training goes nearly as
+    it does without them, and weights stay in `float32`."""
+    var config = _config(2)
+    config.set("data.size", "24")
+    assert_true(config.use_amp)
+    var mixed = ActionTrainer(config)
+    config.set("training.use_amp", "false")
+    var full = ActionTrainer(config)
+    var a = mixed.train_epoch()
+    var b = full.train_epoch()
+    assert_true(a.loss != b.loss, "nothing was rounded")
+    assert_true(
+        abs(a.loss - b.loss) < 0.02 * b.loss, String(t"{a.loss}, {b.loss}")
+    )
+    for p in mixed.model.parameters():
+        assert_true(p.dtype() == DT.float32)
+
+
 def test_settings() raises:
     var c = ActionConfig()
+    with assert_raises(contains="only bfloat16"):
+        c.set("training.dtype", "float16")
     c.set("data.fix_wall", "true")
     assert_true(c.rooms.fixed)
     c.set("data.fix_wall", "false")
