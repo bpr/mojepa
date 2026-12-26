@@ -25,7 +25,7 @@ from std.utils.numerics import isfinite
 from minigrad import DT, Device, Tensor
 from minigrad.nn import Linear, Module
 
-from .cifar10 import Cifar10
+from .cifar10 import Cifar10, ViewBatch
 from .image_jepa import AnyBackbone, ImageSSL
 from .losses import BCS, VICRegLoss
 from .modes import eval_mode
@@ -398,13 +398,21 @@ struct ImageTrainer(Movable):
         var steps = len(batches)
         var epoch = self.epoch()
         var sums = List[Float64]()
+        var start = perf_counter_ns()
+        var batch = data.views(batches[0], self.config.seed, epoch)
         var before = Tensor.training()
         Tensor.train(True)
-        var start = perf_counter_ns()
         for step in range(steps):
             var values: List[Float64]
             try:
-                values = self._step(data, batches[step], epoch)
+                var read = self._step(batch)
+                # A GPU computes the step while the CPU makes the next batch.
+                # Reading the results waits for it.
+                if step + 1 < steps:
+                    batch = data.views(
+                        batches[step + 1], self.config.seed, epoch
+                    )
+                values = [t.item() for t in read]
             except e:
                 Tensor.train(before)
                 raise e^
@@ -443,12 +451,10 @@ struct ImageTrainer(Movable):
             regularization=[sums[i] / n for i in range(4, len(sums))],
         )
 
-    def _step(
-        mut self, data: Cifar10, chosen: List[Int], epoch: Int
-    ) raises -> List[Float64]:
+    def _step(mut self, batch: ViewBatch) raises -> List[Tensor]:
         """Trains on one batch. Returns the loss, the probe's loss, the
-        number it got right, and the loss's terms."""
-        var batch = data.views(chosen, self.config.seed, epoch)
+        number it got right, and the loss's terms, which a GPU may still be
+        computing."""
         var device = self.config.device
         var labels = batch.labels.to(device)
         var a = self.model(batch.view1.to(device))
@@ -476,7 +482,7 @@ struct ImageTrainer(Movable):
         var read: List[Tensor] = [loss, probe_loss, right]
         read.extend(terms^)
         self.optimizer.step(read)
-        return [t.item() for t in read]
+        return read^
 
     def evaluate(self, data: Cifar10) raises -> Evaluation:
         """Classifies images as they are, with the model's running

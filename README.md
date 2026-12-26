@@ -150,7 +150,16 @@ GPU=RTX-PRO-6000 MINUTES=30 modal run tools/gpu_cloud.py --command "..."
 ```
 
 Start several a few seconds apart, as Modal limits how often. `modal billing
-report --for today` shows what they cost.
+report --for today` shows what they cost. Give a long run `--detach` and
+`meta.out_dir=/keep/NAME`: it then goes on without this machine, and `modal
+volume get mojepa-runs NAME` fetches what it wrote.
+
+The processors there are several times slower than a desktop's, so what the
+CPU does counts. `image_jepa` makes its random views in several threads, and
+the next batch's while the GPU computes. With that and
+`MINIGRAD_MATMUL_PRECISION=medium`, which rounds the operands of products to
+`bfloat16` as eb_jepa's autocast does, a step at 256 takes 0.41 s on an A10
+and 0.30 s on an RTX PRO 6000.
 
 ## Developing
 

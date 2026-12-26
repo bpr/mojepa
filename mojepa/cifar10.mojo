@@ -1,6 +1,7 @@
 """CIFAR-10 and batches of it for training (`mojepa.cifar10`)."""
 
 from minigrad import DT, Tensor
+from minigrad.runtime.pool import run_parallel
 
 from .augment import Image, Random, random_view
 
@@ -163,7 +164,8 @@ struct Cifar10(Movable, Sized):
         """Makes two views of each of some images.
 
         A view depends on the image, `seed`, and `epoch`, and not on the
-        other images of the batch.
+        other images of the batch, nor on the number of threads, which
+        share the images among them.
 
         Args:
             indices: The images.
@@ -176,16 +178,33 @@ struct Cifar10(Movable, Sized):
         Raises:
             Error: If `indices` is empty or has one that is out of range.
         """
-        if len(indices) == 0:
+        var n = len(indices)
+        if n == 0:
             raise Error("Cifar10: views of no images")
-        var first = _Normalizer(len(indices))
-        var second = _Normalizer(len(indices))
-        for b in range(len(indices)):
-            var image = self.image(indices[b])
-            var random = Random(seed, epoch, indices[b])
-            first.write(b, random_view(image, SIDE, random))
-            second.write(b, random_view(image, SIDE, random))
-        return ViewBatch(first.out, second.out, self._labels(indices))
+        var images = List[Image](capacity=n)
+        for i in indices:
+            images.append(self.image(i))
+        # The tasks read this through an address, which does not keep it
+        # alive: the last line does.
+        var jobs = List[_Views]()
+        jobs.append(
+            _Views(
+                images^,
+                [Random(seed, epoch, i) for i in indices],
+                _Normalizer(n),
+                _Normalizer(n),
+                List[Bool](length=n, fill=False),
+            )
+        )
+        run_parallel[_make_views](Int(jobs.unsafe_ptr()), n)
+        for b in range(n):
+            if not jobs[0].done[b]:
+                raise Error(t"Cifar10: no views of image {indices[b]}")
+        var out = ViewBatch(
+            jobs[0].first.out, jobs[0].second.out, self._labels(indices)
+        )
+        _ = jobs^
+        return out^
 
     def order(self, seed: Int, epoch: Int) -> List[Int]:
         """Shuffles the images for an epoch.
@@ -210,14 +229,42 @@ struct Cifar10(Movable, Sized):
         return Tensor.from_list(out, [len(indices)], DT.int32)
 
 
+@fieldwise_init
+struct _Views(Movable):
+    """A batch of views in the making. Each task has its own element of the
+    lists and its own row of the tensors."""
+
+    var images: List[Image]
+    var random: List[Random]
+    var first: _Normalizer
+    var second: _Normalizer
+    var done: List[Bool]
+
+
+def _make_views(ctx: Int, i: Int):
+    """Makes both views of image `i` of the `_Views` at `ctx`."""
+    # SAFETY: `Cifar10.views` keeps the job alive until all tasks end.
+    var job = MutPointer[_Views, MutUntrackedOrigin](unsafe_from_address=ctx)
+    ref image = job[].images[i]
+    ref random = job[].random[i]
+    try:
+        job[].first.write(i, random_view(image, SIDE, random))
+        job[].second.write(i, random_view(image, SIDE, random))
+        job[].done[i] = True
+    except:
+        pass  # `done` tells: a task cannot raise.
+
+
 struct _Normalizer(Movable):
     """Writes images into a batch, scaled to about mean 0 and variance 1."""
 
     var out: Tensor
+    var data: MutPointer[Float32, MutUntrackedOrigin]
+    """The elements of `out`: tasks do not touch the tensor itself."""
     var table: List[Float32]
     """The result for each channel and value."""
 
-    def __init__(out self, n: Int):
+    def __init__(out self, n: Int) raises:
         # eb_jepa's numbers, which are the usual ones for CIFAR-10.
         var mean: List[Float32] = [0.4914, 0.4822, 0.4465]
         var std: List[Float32] = [0.2023, 0.1994, 0.2010]
@@ -227,16 +274,13 @@ struct _Normalizer(Movable):
                 table.append((Float32(v) / 255.0 - mean[c]) / std[c])
         self.table = table^
         self.out = Tensor.empty([n, 3, SIDE, SIDE], DT.float32)
+        self.data = self.out.data_ptr().unsafe_bitcast[Float32]()
 
-    def write(self, row: Int, image: Image) raises:
+    def write(self, row: Int, image: Image):
         """Writes a 32 x 32 image as element `row` of the batch."""
         # SAFETY: `out` has room for `row`, which the callers count, and
         # an image has `IMAGE_BYTES` values.
-        var p = (
-            self.out.data_ptr()
-            .unsafe_bitcast[Float32]()
-            .unsafe_offset(row * IMAGE_BYTES)
-        )
+        var p = self.data.unsafe_offset(row * IMAGE_BYTES)
         for i in range(IMAGE_BYTES):
             var c = i // (SIDE * SIDE)
             p.unsafe_offset(i)[] = self.table[256 * c + Int(image.pixels[i])]
