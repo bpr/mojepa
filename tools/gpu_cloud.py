@@ -83,7 +83,15 @@ def run(command: str) -> tuple[int, bytes]:
     """
     os.chdir("/src/mojepa")
     os.makedirs("runs", exist_ok=True)
-    status = subprocess.run(["bash", "-c", command]).returncode
+    os.makedirs("build", exist_ok=True)
+    # Without this, allocating memory takes most of the host's time.
+    remedy = "/tmp/getcpu.so"
+    subprocess.run(
+        ["gcc", "-O2", "-shared", "-fPIC", "-o", remedy, "tools/getcpu.c"],
+        check=True,
+    )
+    env = dict(os.environ, LD_PRELOAD=remedy)
+    status = subprocess.run(["bash", "-c", command], env=env).returncode
     archive = io.BytesIO()
     with tarfile.open(fileobj=archive, mode="w:gz") as tar:
         tar.add("runs")

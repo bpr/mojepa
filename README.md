@@ -80,7 +80,7 @@ pixi run image-jepa model.type=vit_s data.batch_size=512 \
     meta.out_dir=runs/vit_s
 ```
 
-At this batch size ViT-S holds 4.8 GB of GPU memory.
+At this batch size ViT-S holds 4.3 GB of GPU memory.
 
 ## Training video_jepa
 
@@ -101,13 +101,20 @@ to `runs/video_jepa`.
 64, and a step takes about 0.7 GB for each clip of the batch: 0.9 GB at 1,
 1.6 GB at 2, and 3.0 GB at 4, measured on the CPU. eb_jepa's default of 64
 holds 39 GB of GPU memory, and takes 1.03 s per step on an RTX PRO 6000, or
-0.89 s with `MINIGRAD_MATMUL_PRECISION=medium`. (PyTorch, at 4.1 GB for a
+0.89 s with `MINIGRAD_MATMUL_PRECISION=medium`, both measured before
+`tools/gpu_cloud.py` avoided a delay on that cloud. (PyTorch, at 4.1 GB for a
 batch of 4 on the CPU, would take some 60 GB.)
 Smaller batches are not the same experiment. On 8 cores a step takes about
 half a second per clip, so an epoch of all 18,000 clips takes 2 to 3 hours;
 `data.train_limit` and `data.val_limit` shorten it.
 
-No full training run has been made yet.
+**Result.** With eb_jepa's settings (50 epochs at a batch of 64), on an RTX
+PRO 6000 and with `MINIGRAD_MATMUL_PRECISION=medium`, `mAP` is 0.619 after
+the last epoch, from 0.749 at 1 step ahead to 0.411 at 7 (one seed). eb_jepa
+[reports](https://github.com/facebookresearch/eb_jepa/tree/main/examples/video_jepa)
+0.607 for these loss weights, the best of its table. The highest was 0.696,
+after epoch 18; from there it fell while the training loss went on falling.
+The run took 3.5 hours of training and cost $15.
 
 ## Training ac_video_jepa
 
@@ -168,10 +175,14 @@ The processors there are several times slower than a desktop's, so what the
 CPU does counts. `image_jepa` and `video_jepa` make a batch in several
 threads, and the next one while the GPU computes. In mixed precision, the
 default of `image_jepa` and `ac_video_jepa`, a step of the first at 256 takes
-0.38 s on an A10, and one of the second at 384 takes 0.54 s. For what trains
+0.21 s on an A10, and one of the second at 384 takes 0.49 s. For what trains
 in `float32`, `MINIGRAD_MATMUL_PRECISION=medium` rounds only the operands of
-products to `bfloat16`: those steps then take 0.41 and 0.65 s, instead of
-0.56 and 0.73.
+products to `bfloat16`: those steps then take 0.26 and 0.60 s, instead of
+0.42 and 0.70.
+
+Modal's sandbox makes a system call that Mojo's memory allocator relies on a
+thousand times slower, which used to take up to half of a step.
+`tools/gpu_cloud.py` preloads `tools/getcpu.c` to avoid it.
 
 ## Developing
 
@@ -256,8 +267,7 @@ it without a GPU.
 
 ## Next
 
-1. A full training run of `video_jepa`.
-2. A training run of `image_jepa` with a ViT backbone.
+1. A training run of `image_jepa` with a ViT backbone.
 
 ## License
 
