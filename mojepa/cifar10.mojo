@@ -244,7 +244,9 @@ struct _Views(Movable):
 def _make_views(ctx: Int, i: Int):
     """Makes both views of image `i` of the `_Views` at `ctx`."""
     # SAFETY: `Cifar10.views` keeps the job alive until all tasks end.
-    var job = MutPointer[_Views, MutUntrackedOrigin](unsafe_from_address=ctx)
+    var job = MutPointer[_Views, MutUnsafeUntrackedOrigin](
+        unsafe_from_address=ctx
+    )
     ref image = job[].images[i]
     ref random = job[].random[i]
     try:
@@ -259,7 +261,7 @@ struct _Normalizer(Movable):
     """Writes images into a batch, scaled to about mean 0 and variance 1."""
 
     var out: Tensor
-    var data: MutPointer[Float32, MutUntrackedOrigin]
+    var data: MutPointer[Float32, MutUnsafeUntrackedOrigin]
     """The elements of `out`: tasks do not touch the tensor itself."""
     var table: List[Float32]
     """The result for each channel and value."""

@@ -253,10 +253,10 @@ struct _Clips(Movable):
 
     var videos: ArcPointer[Videos]
     var clips: List[Int]
-    var video: MutPointer[Float32, MutUntrackedOrigin]
+    var video: MutPointer[Float32, MutUnsafeUntrackedOrigin]
     """The elements of the batch's `video`: tasks do not touch the tensors
     themselves."""
-    var digits: MutPointer[Float32, MutUntrackedOrigin]
+    var digits: MutPointer[Float32, MutUnsafeUntrackedOrigin]
     """The elements of its `digits`."""
     var done: List[Bool]
 
@@ -264,7 +264,9 @@ struct _Clips(Movable):
 def _copy_clip(ctx: Int, i: Int):
     """Writes clip `i` of the `_Clips` at `ctx`, and its maps of digits."""
     # SAFETY: `MovingMnist.batch` keeps the job alive until all tasks end.
-    var job = MutPointer[_Clips, MutUntrackedOrigin](unsafe_from_address=ctx)
+    var job = MutPointer[_Clips, MutUnsafeUntrackedOrigin](
+        unsafe_from_address=ctx
+    )
     ref videos = job[].videos[]
     var clip = job[].clips[i]
     var t = videos.frames // 2
