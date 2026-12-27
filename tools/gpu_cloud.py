@@ -51,6 +51,8 @@ def make_image() -> modal.Image:
         )
         .add_local_file(manifest(), "/src/mojepa/pixi.toml", copy=True)
         .add_local_file(HERE / "pixi.lock", "/src/mojepa/pixi.lock", copy=True)
+        # pixi.toml names it, so pixi wants it to exist
+        .add_local_file(HERE / "LICENSES", "/src/mojepa/LICENSES", copy=True)
         .run_commands("cd /src/mojepa && pixi install --locked")
     )
     for name in ["mojepa", "tests", "tools", "examples"]:

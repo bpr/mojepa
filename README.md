@@ -4,9 +4,9 @@ A port of [eb_jepa](https://github.com/facebookresearch/eb_jepa)
 (energy-based joint-embedding predictive architectures) from PyTorch to
 Mojo. All three of its examples are here: `image_jepa` with its ResNet-18
 and vision transformers, `video_jepa`, and `ac_video_jepa` with its world
-and its planners, on the CPU or an NVIDIA GPU. Early: only `image_jepa`
-with ResNet-18 has been run on a GPU, and no full training run has been
-finished.
+and its planners, on the CPU or an NVIDIA GPU. Trained in full, each gets
+about the results of eb_jepa, except that those of the vision transformer vary;
+see below.
 
 ## Layout
 
@@ -40,6 +40,24 @@ this one (`../minigrad`). mojepa adds what eb_jepa needs beyond it:
 | `mojepa/state.mojo` | `StateDict`: PyTorch's tensor names, safetensors checkpoints |
 | `mojepa/rearrange.mojo` | einops' `rearrange` |
 | `mojepa/modes.mojo` | `no_grad`, `eval_mode` |
+
+## Using it from another project
+
+In a [pixi](https://pixi.sh) project on Linux x86-64, with Mojo 1.3 or newer,
+add [Mojo Forge](https://prefix.dev/channels/mojo-forge) to the channels in
+`pixi.toml`, and then mojepa, which brings minigrad:
+
+```toml
+channels = ["https://conda.modular.com/max", "https://forge.mojolang.org", "conda-forge"]
+```
+
+```sh
+pixi add mojepa
+```
+
+`from mojepa import ImageSSL` then works without any `-I`. The training
+programs described next are not in the package: they need a checkout of this
+repository, and one of minigrad beside it.
 
 ## Training image_jepa
 
@@ -82,14 +100,16 @@ pixi run image-jepa model.type=vit_s data.batch_size=512 \
 
 At this batch size ViT-S holds 4.3 GB of GPU memory.
 
-**Result.** With this command, in mixed precision on an A10, the linear
-probe gets 41.9% of the test images right after 100 epochs. eb_jepa publishes
-no accuracy for its transformers, so its own program was run on the same kind
-of GPU with the same settings: it gets 41.6%, and its loss ends at 0.796, here
-at 0.790. That is one run of each, with `float16` there and `bfloat16` here.
-Both are less than half of what the ResNet reaches. PyTorch's run took 30
-minutes and this one 57; since then minigrad's products have become faster,
-and an epoch takes 18 s instead of 33, as in PyTorch.
+**Result: not settled.** Two runs of this command, in mixed precision on an
+A10, ended far apart: after 100 epochs the linear probe got 41.9% of the test
+images right in one, with a loss of 0.790, and 23.6% in the other, with 1.169.
+They had the same seed. Between them minigrad got faster kernels for products
+and sums, which round differently; an epoch takes 18 s with them instead of 33,
+as in PyTorch. On single batches the gradients of both are equally close to
+those in `float32`, so the difference may be chance, but no other seeds have
+been run. eb_jepa publishes no accuracy for its transformers; its own program,
+run once with the same settings but in `float16`, gets 41.6%, with a loss of
+0.796.
 
 ## Training video_jepa
 

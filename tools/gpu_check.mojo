@@ -1,5 +1,6 @@
-"""A few steps of a model at its full width, on made-up data, for
-`tools/gpu_check.sh`, which chooses the batch sizes:
+"""A few steps of a model at its full width, on made-up data.
+
+`tools/gpu_check.sh` chooses the batch sizes:
 
     gpu_check MODEL BATCH DEVICE [kernels=DIR | minutes=N] [SETTING=VALUE ...]
 
@@ -96,13 +97,13 @@ struct Check(Movable):
     def run(self, step: Some[def() raises -> Float64], per_call: Int) raises:
         """Calls `step`, which takes `per_call` steps and returns the loss,
         and reports."""
-        var loss = 0.0
         for _ in range(WARMUP_CALLS):
-            loss = step()
+            _ = step()
         print("TIMED from here on", flush=True)
         var start = perf_counter_ns()
         var shown = start
         var calls = 0
+        var loss: Float64
         while True:
             loss = step()
             calls += 1
