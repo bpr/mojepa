@@ -91,8 +91,10 @@ Bazel.
 - **Names follow PyTorch and eb_jepa** where a layer, a function, an
   option, or a checkpoint's key has one there.
 - **`comptime` values are `SCREAMING_SNAKE_CASE`** here, as in minigrad,
-  where the guide now says `snake_case`. Keep the existing convention in
-  new code; renaming is a separate change for the user to decide.
+  where the guide now says `snake_case`. The user decided that public
+  names stay: the rule is mostly for internal code, and names that match
+  an external API may be excepted. Existing internal ones are not renamed
+  either unless the user asks.
 - **The library raises plain `Error`,** as minigrad does. Ask the user
   before introducing a typed error. The typed `assert_raises` overloads
   can't match `Error`, so tests use `assert_raises(contains=...)` with the
