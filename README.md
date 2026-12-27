@@ -5,8 +5,8 @@ A port of [eb_jepa](https://github.com/facebookresearch/eb_jepa)
 Mojo. All three of its examples are here: `image_jepa` with its ResNet-18
 and vision transformers, `video_jepa`, and `ac_video_jepa` with its world
 and its planners, on the CPU or an NVIDIA GPU. Trained in full, each gets
-about the results of eb_jepa, except that those of the vision transformer vary;
-see below.
+about the results of eb_jepa, though the vision transformer does so only with
+some seeds; see below.
 
 ## Layout
 
@@ -100,16 +100,20 @@ pixi run image-jepa model.type=vit_s data.batch_size=512 \
 
 At this batch size ViT-S holds 4.3 GB of GPU memory.
 
-**Result: not settled.** Two runs of this command, in mixed precision on an
-A10, ended far apart: after 100 epochs the linear probe got 41.9% of the test
-images right in one, with a loss of 0.790, and 23.6% in the other, with 1.169.
-They had the same seed. Between them minigrad got faster kernels for products
-and sums, which round differently; an epoch takes 18 s with them instead of 33,
-as in PyTorch. On single batches the gradients of both are equally close to
-those in `float32`, so the difference may be chance, but no other seeds have
-been run. eb_jepa publishes no accuracy for its transformers; its own program,
-run once with the same settings but in `float16`, gets 41.6%, with a loss of
-0.796.
+**Result: it depends on the seed.** The best full run, in mixed precision on an
+A10, got 41.9% of the test images right with the linear probe after 100 epochs,
+with a loss of 0.790. Another, with the same seed but a version of minigrad that
+rounds differently, got stuck early and ended at 23.6%, with 1.169. eb_jepa
+publishes no accuracy for its transformers; its own program, run once with the
+same settings but in `float16`, gets 41.6%, with a loss of 0.796.
+
+Over the first 25 epochs, 4 of 8 runs trained well, with a loss of about 1.4
+by then, and 4 were stuck at 1.9 or more: two of each with minigrad's kernels
+before and after they were made faster. eb_jepa's program trained well in 3 of 4
+runs, and in the fourth, with `bfloat16`, all its embeddings became equal. These
+are too few runs to say whether one fails more often than the other. If the loss
+is still near 2 after 20 epochs, try another `meta.seed`. An epoch takes 18 s, as
+in PyTorch.
 
 ## Training video_jepa
 
