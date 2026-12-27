@@ -1,4 +1,4 @@
-"""Train video_jepa on Moving MNIST.
+"""Trains video_jepa on Moving MNIST.
 
     tools/get_moving_mnist.sh
     pixi run video-jepa [SETTING=VALUE ...]
@@ -34,16 +34,17 @@ def main() raises:
             raise Error(t"'{arg}' is not SETTING=VALUE")
         var key = String(arg[byte=:at])
         var value = String(arg[byte = at + 1 :])
-        if key == "data.path":
-            path = value
-        elif key == "data.train_limit":
-            train_limit = atol(value)
-        elif key == "data.val_limit":
-            val_limit = atol(value)
-        elif key == "meta.load_model":
-            resume = value == "true"
-        else:
-            config.set(key, value)
+        match key:
+            case "data.path":
+                path = value
+            case "data.train_limit":
+                train_limit = atol(value)
+            case "data.val_limit":
+                val_limit = atol(value)
+            case "meta.load_model":
+                resume = value == "true"
+            case _:
+                config.set(key, value)
 
     var latest = String(t"{config.out_dir}/latest.safetensors")
     if not resume and config.out_dir.byte_length() > 0 and exists(latest):

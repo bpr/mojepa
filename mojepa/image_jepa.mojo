@@ -214,9 +214,11 @@ struct ImageSSL[B: Backbone & Movable & Deinitable](Module, Movable, Stateful):
 
         Args:
             backbone: The backbone.
-            proj_hidden_dim: The size between the projector's layers.
-            proj_output_dim: The size of the embeddings.
-            use_projector: Whether to have a projector at all.
+            proj_hidden_dim: The size between the projector's layers (defaults
+                to 2048).
+            proj_output_dim: The size of the embeddings (defaults to 2048).
+            use_projector: Whether to have a projector at all (defaults to
+                `True`).
 
         Raises:
             Error: If the projector cannot be allocated.

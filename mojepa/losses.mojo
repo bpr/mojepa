@@ -38,7 +38,8 @@ def hinge_std_loss(x: Tensor, margin: Float64 = 1.0) raises -> Tensor:
 
     Args:
         x: The embeddings, `(N, D)`.
-        margin: The standard deviation at which the penalty ends.
+        margin: The standard deviation at which the penalty ends (defaults to
+            1.0).
 
     Returns:
         A scalar.
@@ -118,8 +119,8 @@ struct VICRegLoss(Copyable):
         """Creates the loss.
 
         Args:
-            std_coeff: The weight of the variance term.
-            cov_coeff: The weight of the covariance term.
+            std_coeff: The weight of the variance term (defaults to 1.0).
+            cov_coeff: The weight of the covariance term (defaults to 1.0).
         """
         self.std_coeff = std_coeff
         self.cov_coeff = cov_coeff
@@ -205,9 +206,9 @@ def epps_pulley(
 
     Args:
         x: The samples, `(N, M)`: `N` samples of each of `M` variables.
-        t_min: The start of the integral.
-        t_max: The end of the integral.
-        points: The number of values of `t`, equally spaced.
+        t_min: The start of the integral (defaults to -3.0).
+        t_max: The end of the integral (defaults to 3.0).
+        points: The number of values of `t`, equally spaced (defaults to 10).
 
     Returns:
         The statistic of each variable, `(M)`. It is 0 for a perfect match.
@@ -277,8 +278,8 @@ struct BCS(Copyable, Stateful):
         """Creates the loss.
 
         Args:
-            slices: The number of directions per call.
-            lmbd: The weight of the normality term.
+            slices: The number of directions per call (defaults to 256).
+            lmbd: The weight of the normality term (defaults to 10.0).
 
         Raises:
             Error: If `slices` is not positive.

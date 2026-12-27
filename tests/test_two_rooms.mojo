@@ -1,10 +1,9 @@
 """The two-rooms world: its rules and images against what eb_jepa's code
 computes, and what it draws at random by its properties."""
 
-from std.math import pi, sqrt
+from std.math import sqrt
 from std.testing import TestSuite, assert_equal, assert_raises, assert_true
 
-from fixtures import Case
 from minigrad import DT, Tensor
 from mojepa import (
     Layout,
@@ -16,6 +15,7 @@ from mojepa import (
     unnormalize_location,
 )
 from mojepa.augment import Random
+from fixtures import Case
 
 
 def _pairs(t: Tensor) raises -> List[Vec2]:

@@ -10,7 +10,7 @@ Every random choice comes from a `Random` seeded for one view of one image,
 so a run repeats exactly, and can go on from a checkpoint.
 """
 
-from std.math import cos, exp, log, pi, sqrt
+from std.math import clamp, cos, exp, log, pi, sqrt
 
 
 struct Random(Copyable):
@@ -49,8 +49,8 @@ struct Random(Copyable):
         """Draws a number uniformly.
 
         Args:
-            low: The least value.
-            high: The limit above.
+            low: The least value (defaults to 0.0).
+            high: The limit above (defaults to 1.0).
 
         Returns:
             A number of at least `low` and below `high`.
@@ -303,7 +303,7 @@ def solarize(mut image: Image, threshold: Int = 128):
 
     Args:
         image: The image, changed in place.
-        threshold: The least value to invert.
+        threshold: The least value to invert (defaults to 128).
     """
     for i in range(len(image.pixels)):
         if Int(image.pixels[i]) >= threshold:
@@ -349,7 +349,7 @@ struct _Blend(Movable):
 
     def __call__(self, a: UInt8, b: UInt8) -> UInt8:
         var sum = Float32(a) + self.products[Int(b) - Int(a) + 255]
-        return UInt8(Int(min(max(sum, 0.0), 255.0)))
+        return UInt8(Int(clamp(sum, 0.0, 255.0)))
 
 
 def rgb_to_hsv(r: UInt8, g: UInt8, b: UInt8) -> Array[UInt8, 3]:
@@ -411,17 +411,19 @@ def hsv_to_rgb(h: UInt8, s: UInt8, v: UInt8) -> Array[UInt8, 3]:
     var p = UInt8(Int(value * (1.0 - Float64(fs)) + 0.5))
     var q = UInt8(Int(value * (1.0 - Float64(fsf)) + 0.5))
     var t = UInt8(Int(value * (1.0 - Float64(fs) * (1.0 - Float64(f))) + 0.5))
-    if i % 6 == 0:
-        return [v, t, p]
-    if i == 1:
-        return [q, v, p]
-    if i == 2:
-        return [p, v, t]
-    if i == 3:
-        return [p, q, v]
-    if i == 4:
-        return [t, p, v]
-    return [v, p, q]
+    match i:
+        case 0 | 6:
+            return [v, t, p]
+        case 1:
+            return [q, v, p]
+        case 2:
+            return [p, v, t]
+        case 3:
+            return [p, q, v]
+        case 4:
+            return [t, p, v]
+        case _:
+            return [v, p, q]
 
 
 # ---- eb_jepa's random choices
@@ -451,14 +453,15 @@ def random_view(image: Image, size: Int, mut random: Random) raises -> Image:
         var order: List[Int] = [0, 1, 2, 3]
         random.shuffle(order)
         for which in order:
-            if which == 0:
-                adjust_brightness(view, brightness)
-            elif which == 1:
-                adjust_contrast(view, contrast)
-            elif which == 2:
-                adjust_saturation(view, saturation)
-            else:
-                adjust_hue(view, hue)
+            match which:
+                case 0:
+                    adjust_brightness(view, brightness)
+                case 1:
+                    adjust_contrast(view, contrast)
+                case 2:
+                    adjust_saturation(view, saturation)
+                case _:
+                    adjust_hue(view, hue)
     if random.uniform() < 0.2:
         grayscale(view)
     if random.uniform() < 0.1:
@@ -481,7 +484,8 @@ def random_crop(
         height: The rows of the image.
         width: The columns of the image.
         random: The source of the random choices.
-        min_scale: The least area, as a fraction of the image's.
+        min_scale: The least area, as a fraction of the image's (defaults to
+            0.2).
 
     Returns:
         The rectangle's top, left, height, and width.

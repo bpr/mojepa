@@ -42,8 +42,8 @@ struct ParamGroup(Copyable):
         Args:
             params: The tensors.
             lr: The learning rate.
-            weight_decay: The weight decay (defaults to 0; note that
-                PyTorch's `AdamW` defaults to 0.01).
+            weight_decay: The weight decay (defaults to 0, where
+                PyTorch's `AdamW` has 0.01).
         """
         self.params = params^
         self.lr = lr
@@ -116,9 +116,11 @@ struct AdamW(Movable, Optimizer, Stateful):
 
         Args:
             groups: The parameters and their settings.
-            beta1: The decay of the running mean of the gradient.
-            beta2: The decay of the running mean of the squared gradient.
-            eps: The term added to the denominator.
+            beta1: The decay of the running mean of the gradient (defaults to
+                0.9).
+            beta2: The decay of the running mean of the squared gradient
+                (defaults to 0.999).
+            eps: The term added to the denominator (defaults to 1e-8).
 
         Raises:
             Error: If the state cannot be allocated.
@@ -171,8 +173,8 @@ struct AdamW(Movable, Optimizer, Stateful):
         backward passes are computed here too.
 
         Args:
-            also: Tensors to compute along with the update, such as the
-                loss, whose value then costs nothing to read.
+            also: Tensors to compute along with the update, such as the loss,
+                whose value then costs nothing to read (defaults to none).
 
         Raises:
             Error: If the update cannot be computed.
@@ -257,8 +259,10 @@ struct SGD(Movable, Optimizer, Stateful):
 
         Args:
             groups: The parameters and their settings.
-            momentum: The decay of the running sum of gradients.
-            nesterov: Whether to look ahead along the momentum.
+            momentum: The decay of the running sum of gradients (defaults to
+                0.0).
+            nesterov: Whether to look ahead along the momentum (defaults to
+                `False`).
 
         Raises:
             Error: If `nesterov` is set without momentum.
@@ -312,8 +316,8 @@ struct SGD(Movable, Optimizer, Stateful):
         backward passes are computed here too.
 
         Args:
-            also: Tensors to compute along with the update, such as the
-                loss, whose value then costs nothing to read.
+            also: Tensors to compute along with the update, such as the loss,
+                whose value then costs nothing to read (defaults to none).
 
         Raises:
             Error: If the update cannot be computed.
@@ -396,9 +400,10 @@ struct LARS(Movable, Optimizer, Stateful):
 
         Args:
             groups: The parameters and their settings.
-            momentum: The decay of the running sum of scaled gradients.
-            eta: The trust coefficient.
-            eps: The term added to the denominator.
+            momentum: The decay of the running sum of scaled gradients (defaults
+                to 0.9).
+            eta: The trust coefficient (defaults to 0.02).
+            eps: The term added to the denominator (defaults to 1e-8).
 
         Raises:
             Error: If the state cannot be allocated.
@@ -451,8 +456,8 @@ struct LARS(Movable, Optimizer, Stateful):
         backward passes are computed here too.
 
         Args:
-            also: Tensors to compute along with the update, such as the
-                loss, whose value then costs nothing to read.
+            also: Tensors to compute along with the update, such as the loss,
+                whose value then costs nothing to read (defaults to none).
 
         Raises:
             Error: If the update cannot be computed.
@@ -527,7 +532,10 @@ def clip_grad_norm(params: List[Tensor], max_norm: Float64) raises -> Tensor:
     for p in params:
         if p.has_grad():
             var s = p.grad().detach().square().sum()
-            total = total.value() + s if total else s
+            if case .some(sum) = total:
+                total = sum + s
+            else:
+                total = s
     guard case .some(squares) = total else:
         raise Error("clip_grad_norm: no tensor has a gradient")
     var norm = squares.sqrt()

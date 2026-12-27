@@ -4,11 +4,11 @@ parameters. Includes the layers of `minigrad.nn` that eb_jepa needs."""
 from std.math import sqrt
 from std.testing import TestSuite, assert_equal, assert_true
 
-from fixtures import Case, prepare
 from minigrad import Tensor
 from minigrad.nn import BatchNorm, Conv2d, LayerNorm, Linear
 from mojepa import StateDict, eval_mode
-from mojepa.nn import GRU, ConvTranspose2d, init_weights, trunc_normal
+from mojepa.nn import ConvTranspose2d, GRU, init_weights, trunc_normal
+from fixtures import Case, prepare
 
 
 def _check(
@@ -162,8 +162,10 @@ def test_init_weights_keeps_layers_trainable() raises:
         _ = p.requires_grad_()
     init_weights(m)
     m(Tensor.ones(4, 3)).sum().backward()
-    assert_equal(m.bias.value().tolist(), [0.0, 0.0])
-    assert_equal(m.bias.value().grad().tolist(), [4.0, 4.0])
+    guard case .some(bias) = m.bias else:
+        raise Error("the layer has no bias")
+    assert_equal(bias.tolist(), [0.0, 0.0])
+    assert_equal(bias.grad().tolist(), [4.0, 4.0])
     assert_true(m.weight.has_grad())
 
 

@@ -3,12 +3,12 @@ cache they are designed for."""
 
 from std.testing import TestSuite, assert_equal, assert_raises, assert_true
 
-from fixtures import Case
 from minigrad import Tensor, graph
 from minigrad.nn import BatchNorm, Linear, collect
 from mojepa import mse_loss
-from mojepa.optim import SGD, AdamW, Optimizer, ParamGroup, clip_grad_norm
+from mojepa.optim import AdamW, Optimizer, ParamGroup, SGD, clip_grad_norm
 from mojepa.schedulers import CosineWithWarmup, WarmupCosineScheduler
+from fixtures import Case
 
 
 def _groups(a: Tensor, b: Tensor) -> List[ParamGroup]:

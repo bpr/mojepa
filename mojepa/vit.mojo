@@ -146,7 +146,7 @@ struct VisionTransformer(Backbone, Copyable):
             num_heads: The attention heads of each.
             hidden_dim: The size of a token.
             mlp_dim: The size between the linear layers of a block.
-            in_channels: The channels of the images.
+            in_channels: The channels of the images (defaults to 3).
 
         Raises:
             Error: If `patch_size` does not divide `image_size`, or
@@ -252,8 +252,8 @@ def vit_s(
     of size 384.
 
     Args:
-        image_size: The height and width of an image.
-        patch_size: The height and width of a patch.
+        image_size: The height and width of an image (defaults to 32).
+        patch_size: The height and width of a patch (defaults to 8).
 
     Returns:
         The network, with new weights.
@@ -271,8 +271,8 @@ def vit_b(
     of size 768.
 
     Args:
-        image_size: The height and width of an image.
-        patch_size: The height and width of a patch.
+        image_size: The height and width of an image (defaults to 32).
+        patch_size: The height and width of a patch (defaults to 8).
 
     Returns:
         The network, with new weights.

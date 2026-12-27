@@ -75,8 +75,8 @@ struct Cifar10(Movable, Sized):
             directory: Where the `.bin` files are.
             train: Whether to read the 50,000 training images, or the
                 10,000 test images.
-            limit: If positive, the number of images to keep, from the
-                first.
+            limit: If positive, the number of images to keep, from the first
+                (defaults to 0, for all).
 
         Returns:
             The images.
@@ -184,8 +184,6 @@ struct Cifar10(Movable, Sized):
         var images = List[Image](capacity=n)
         for i in indices:
             images.append(self.image(i))
-        # The tasks read this through an address, which does not keep it
-        # alive: the last line does.
         var jobs = List[_Views]()
         jobs.append(
             _Views(
@@ -196,6 +194,8 @@ struct Cifar10(Movable, Sized):
                 List[Bool](length=n, fill=False),
             )
         )
+        # SAFETY: the tasks read `jobs` through an address, which does not
+        # keep it alive: the last line does.
         run_parallel[_make_views](Int(jobs.unsafe_ptr()), n)
         for b in range(n):
             if not jobs[0].done[b]:
@@ -276,6 +276,8 @@ struct _Normalizer(Movable):
                 table.append((Float32(v) / 255.0 - mean[c]) / std[c])
         self.table = table^
         self.out = Tensor.empty([n, 3, SIDE, SIDE], DT.float32)
+        # SAFETY: `out` is a new `float32` tensor, and this struct keeps it
+        # alive.
         self.data = self.out.data_ptr().unsafe_bitcast[Float32]()
 
     def write(self, row: Int, image: Image):

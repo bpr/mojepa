@@ -99,38 +99,39 @@ struct VideoConfig(Copyable):
         Raises:
             Error: If there is no such setting, or the value does not fit.
         """
-        if key == "meta.seed":
-            self.seed = atol(value)
-        elif key == "data.batch_size":
-            self.batch_size = _positive(key, value)
-        elif key == "model.henc":
-            self.encoder_hidden = _positive(key, value)
-        elif key == "model.dstc":
-            self.features = _positive(key, value)
-        elif key == "model.hpre":
-            self.predictor_hidden = _positive(key, value)
-        elif key == "model.steps":
-            self.steps = _positive(key, value)
-        elif key == "loss.std_coeff":
-            self.std_coeff = atof(value)
-        elif key == "loss.cov_coeff":
-            self.cov_coeff = atof(value)
-        elif key == "optim.epochs":
-            self.epochs = _positive(key, value)
-        elif key == "optim.lr":
-            self.lr = atof(value)
-        elif key == "logging.log_every":
-            self.log_every = _positive(key, value)
-        elif key == "logging.save_every":
-            self.save_every = atol(value)
-        elif key == "logging.progress_every":
-            self.progress_every = atol(value)
-        elif key == "meta.device":
-            self.device = Device.named(value)
-        elif key == "meta.out_dir":
-            self.out_dir = value
-        else:
-            raise Error(t"no setting '{key}'")
+        match key:
+            case "meta.seed":
+                self.seed = atol(value)
+            case "data.batch_size":
+                self.batch_size = _positive(key, value)
+            case "model.henc":
+                self.encoder_hidden = _positive(key, value)
+            case "model.dstc":
+                self.features = _positive(key, value)
+            case "model.hpre":
+                self.predictor_hidden = _positive(key, value)
+            case "model.steps":
+                self.steps = _positive(key, value)
+            case "loss.std_coeff":
+                self.std_coeff = atof(value)
+            case "loss.cov_coeff":
+                self.cov_coeff = atof(value)
+            case "optim.epochs":
+                self.epochs = _positive(key, value)
+            case "optim.lr":
+                self.lr = atof(value)
+            case "logging.log_every":
+                self.log_every = _positive(key, value)
+            case "logging.save_every":
+                self.save_every = atol(value)
+            case "logging.progress_every":
+                self.progress_every = atol(value)
+            case "meta.device":
+                self.device = Device.named(value)
+            case "meta.out_dir":
+                self.out_dir = value
+            case _:
+                raise Error(t"no setting '{key}'")
 
 
 @fieldwise_init

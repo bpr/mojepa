@@ -17,6 +17,8 @@ gives representations the shape of videos, `(B, D, T, 1, 1)`; here they are
 `(B, T, D)`.
 """
 
+from std.math import ceildiv
+
 from minigrad import Tensor
 from minigrad.nn import Conv2d, LayerNorm, Linear, Module, collect
 
@@ -182,7 +184,7 @@ struct ImpalaEncoder(Copyable, Module, Stateful):
         for c in channels:
             self.stacks.append(ImpalaStack(before, c))
             before = c
-            size = (size + 1) // 2
+            size = ceildiv(size, 2)
         self.mlp = Linear(before * size * size, features)
         self.final_ln = LayerNorm(features)
 
@@ -378,14 +380,15 @@ struct ActionJEPA(Copyable, Module, Stateful):
         """Draws the weights as eb_jepa does.
 
         Args:
-            in_channels: The channels of an observation.
-            channels: The channels of each of the encoder's stacks.
-            features: The size of a representation.
-            side: The height and the width of an observation.
-            actions: The size of an action.
-            inverse_hidden: The size of `inverse`'s layers.
-            project: Whether to have a projector. Its layers have four
-                times as many features.
+            in_channels: The channels of an observation (defaults to 2).
+            channels: The channels of each of the encoder's stacks (defaults to
+                `[16, 32, 32]`).
+            features: The size of a representation (defaults to 512).
+            side: The height and the width of an observation (defaults to 65).
+            actions: The size of an action (defaults to 2).
+            inverse_hidden: The size of `inverse`'s layers (defaults to 256).
+            project: Whether to have a projector (defaults to `False`). Its
+                layers have four times as many features.
 
         Raises:
             Error: If the layers cannot be allocated.
@@ -568,7 +571,7 @@ struct PositionHead(Copyable, Module, Stateful):
 
         Args:
             features: The size of a representation.
-            hidden: The size of the layer between.
+            hidden: The size of the layer between (defaults to 512).
         """
         self.linear1 = Linear(features, hidden)
         self.linear2 = Linear(hidden, 2)

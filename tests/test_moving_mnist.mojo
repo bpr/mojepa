@@ -3,8 +3,6 @@
 from std.tempfile import TemporaryDirectory
 from std.testing import TestSuite, assert_equal, assert_raises, assert_true
 
-from fixtures import Case
-from minigrad import DT
 from mojepa.moving_mnist import (
     FRAME_BYTES,
     Videos,
@@ -12,6 +10,7 @@ from mojepa.moving_mnist import (
     numpy_permutation,
     split_videos,
 )
+from fixtures import Case
 
 
 def _header(shape: String, descr: String = "|u1") -> List[UInt8]:

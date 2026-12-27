@@ -1,4 +1,4 @@
-"""Train image_jepa on CIFAR-10.
+"""Trains image_jepa on CIFAR-10.
 
     tools/get_cifar10.sh
     pixi run image-jepa [SETTING=VALUE ...]
@@ -34,16 +34,17 @@ def main() raises:
             raise Error(t"'{arg}' is not SETTING=VALUE")
         var key = String(arg[byte=:at])
         var value = String(arg[byte = at + 1 :])
-        if key == "data.dir":
-            directory = value
-        elif key == "data.train_limit":
-            train_limit = atol(value)
-        elif key == "data.test_limit":
-            test_limit = atol(value)
-        elif key == "meta.load_model":
-            resume = value == "true"
-        else:
-            config.set(key, value)
+        match key:
+            case "data.dir":
+                directory = value
+            case "data.train_limit":
+                train_limit = atol(value)
+            case "data.test_limit":
+                test_limit = atol(value)
+            case "meta.load_model":
+                resume = value == "true"
+            case _:
+                config.set(key, value)
 
     var train = Cifar10.load(directory, train=True, limit=train_limit)
     var test = Cifar10.load(directory, train=False, limit=test_limit)

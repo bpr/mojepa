@@ -43,9 +43,10 @@ struct ConvTranspose2d(Copyable, Module, Stateful):
             in_channels: The channels of the input.
             out_channels: The channels of the output.
             kernel_size: The side of the square kernel.
-            stride: The factor by which height and width grow.
-            padding: Rows and columns trimmed from every side.
-            bias: Whether to add a learned bias per output channel.
+            stride: The factor by which height and width grow (defaults to 1).
+            padding: Rows and columns trimmed from every side (defaults to 0).
+            bias: Whether to add a learned bias per output channel (defaults to
+                `True`).
         """
         # PyTorch takes the fan-in from dimension 1 of the weight, which
         # here holds the output channels.
@@ -324,8 +325,8 @@ def trunc_normal(
 
     Args:
         shape: The shape.
-        std: The standard deviation before truncation.
-        limit: The largest magnitude to keep.
+        std: The standard deviation before truncation (defaults to 1.0).
+        limit: The largest magnitude to keep (defaults to 2.0).
 
     Returns:
         A realized `float32` tensor.
@@ -359,7 +360,7 @@ def init_weights(layer: Linear, std: Float64 = 0.02) raises:
 
     Args:
         layer: The layer.
-        std: The standard deviation of the weights.
+        std: The standard deviation of the weights (defaults to 0.02).
 
     Raises:
         Error: If `std` is negative.
@@ -372,7 +373,7 @@ def init_weights(layer: Conv2d, std: Float64 = 0.02) raises:
 
     Args:
         layer: The layer.
-        std: The standard deviation of the weights.
+        std: The standard deviation of the weights (defaults to 0.02).
 
     Raises:
         Error: If `std` is negative.
@@ -386,7 +387,7 @@ def init_weights(layer: ConvTranspose2d, std: Float64 = 0.02) raises:
 
     Args:
         layer: The layer.
-        std: The standard deviation of the weights.
+        std: The standard deviation of the weights (defaults to 0.02).
 
     Raises:
         Error: If `std` is negative.

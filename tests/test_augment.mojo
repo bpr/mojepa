@@ -3,7 +3,6 @@ and the random choices."""
 
 from std.testing import TestSuite, assert_equal, assert_raises, assert_true
 
-from fixtures import Case
 from minigrad import Tensor
 from mojepa.augment import (
     Image,
@@ -20,6 +19,7 @@ from mojepa.augment import (
     solarize,
 )
 from mojepa.cifar10 import Cifar10
+from fixtures import Case
 
 
 def _image(t: Tensor) raises -> Image:

@@ -5,7 +5,7 @@ differentiates it. Names, argument meanings, and results follow
 `torch.nn.functional`.
 """
 
-from std.math import floor, pi, sqrt
+from std.math import ceildiv, floor, pi, sqrt
 from std.utils.numerics import inf
 
 from minigrad import Tensor
@@ -142,8 +142,8 @@ def max_pool2d(
         x: The tensor, `(..., H, W)`.
         kernel: The side of the window.
         stride: The step between windows (defaults to `kernel`).
-        padding: The border added on every side, which never holds the
-            maximum. At most half of `kernel`.
+        padding: The border added on every side, which never holds the maximum
+            (defaults to 0). At most half of `kernel`.
 
     Returns:
         A tensor of shape `(..., H', W')`.
@@ -157,7 +157,7 @@ def max_pool2d(
         return x.max_pool2d(kernel, stride)
     var border = _pad_last_two(x.ndim(), padding, padding)
     var inside = x.ones_like().pad(border).gt(0.0)
-    var padded = inside.where(x.pad(border), -inf[DType.float64]())
+    var padded = inside.where(x.pad(border), -inf[.float64]())
     return padded.max_pool2d(kernel, stride)
 
 
@@ -257,7 +257,7 @@ def _averages(n: Int, m: Int) raises -> Tensor:
     var a = List[Float64](length=m * n, fill=0.0)
     for i in range(m):
         var lo = i * n // m
-        var hi = ((i + 1) * n + m - 1) // m
+        var hi = ceildiv((i + 1) * n, m)
         for j in range(lo, hi):
             a[i * n + j] = 1.0 / Float64(hi - lo)
     return Tensor.from_list(a, [m, n])
@@ -297,10 +297,12 @@ def conv_transpose2d(
         x: The input, `(N, C, H, W)`.
         weight: The filters, `(C, C', K, K)`: input channels first, as in
             PyTorch.
-        bias: One value per output channel, or `None`.
-        stride: The factor by which height and width grow.
-        padding: Rows and columns trimmed from every side of the output.
-        output_padding: Rows and columns added at the bottom and right.
+        bias: One value per output channel, or `None` (the default).
+        stride: The factor by which height and width grow (defaults to 1).
+        padding: Rows and columns trimmed from every side of the output
+            (defaults to 0).
+        output_padding: Rows and columns added at the bottom and right (defaults
+            to 0).
 
     Returns:
         A tensor of shape `(N, C', (H - 1) stride - 2 padding + K +

@@ -26,6 +26,7 @@ All tooling runs through pixi (linux-64 only), from the repository root:
 pixi run test                        # every tests/test_*.mojo, 4 at a time
 pixi run test tests/test_optim.mojo  # one file
 pixi run format                      # mojo format
+pixi run doc-check                   # doc string warnings: must be none
 pixi run fixtures                    # PyTorch's values again (needs uv)
 tools/get_cifar10.sh                 # CIFAR-10, into data/
 pixi run image-jepa [SETTING=VALUE ...]   # train; see README.md
@@ -59,6 +60,10 @@ CUDA_VISIBLE_DEVICES=-1 ...          # hide the GPU
   `~/src/mojo/repos/skills` and linked into `~/.claude/skills/`;
   elsewhere, install them with `npx skills add modular/skills`.
   `mojo-syntax` corrects outdated Mojo: read it before writing Mojo here.
+  This repository's own skills, `.claude/skills/mojo-code-style` and
+  `.claude/skills/mojo-docstring-style`, apply Modular's stdlib code and
+  docstring style guides with this project's exceptions; other agents can
+  read their `SKILL.md` files directly.
 
 ## Project layout
 
@@ -92,9 +97,10 @@ CUDA_VISIBLE_DEVICES=-1 ...          # hide the GPU
 
 ## Coding standards
 
-- Follow Modular's stdlib code and docstring style guides as minigrad's
-  skills apply them: `../minigrad/.claude/skills/mojo-code-style/SKILL.md`
-  and `../minigrad/.claude/skills/mojo-docstring-style/SKILL.md`.
+- Follow Modular's stdlib code and docstring style guides as
+  `.claude/skills/mojo-code-style/SKILL.md` and
+  `.claude/skills/mojo-docstring-style/SKILL.md` apply them here: they
+  hold the guides and list where this project departs from them.
 - Use American spelling everywhere.
 - Public symbols get Google-style doc strings (`Args:`, `Returns:`,
   `Raises:`). Comments say what the code does or why, not how it came to

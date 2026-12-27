@@ -80,7 +80,9 @@ struct Videos(Movable):
             The videos.
 
         Raises:
-            Error: If the file is missing or something else.
+            Error: If the file cannot be read, or is not a version 1 `.npy`
+                file of 64 x 64 frames of bytes, as large as its header
+                says.
         """
         try:
             with open(path, "r") as f:
@@ -210,9 +212,9 @@ struct MovingMnist(Movable, Sized):
             clips.append(self.clips[i])
         var video = Tensor.empty([b, 1, t, FRAME_SIDE, FRAME_SIDE], DT.float32)
         var digits = Tensor.empty([b, t, MAP_SIDE, MAP_SIDE], DT.float32)
-        # The tasks read this through an address, which does not keep it
-        # alive: the last line does.
         var jobs = List[_Clips]()
+        # SAFETY: both tensors are new and hold `float32`, and `out` keeps
+        # them alive until the tasks are done.
         jobs.append(
             _Clips(
                 self.videos,
@@ -222,6 +224,8 @@ struct MovingMnist(Movable, Sized):
                 List[Bool](length=b, fill=False),
             )
         )
+        # SAFETY: the tasks read `jobs` through an address, which does not
+        # keep it alive: the last line does.
         run_parallel[_copy_clip](Int(jobs.unsafe_ptr()), b)
         for i in range(b):
             if not jobs[0].done[i]:
@@ -309,10 +313,12 @@ def split_videos(
 
     Args:
         videos: The dataset.
-        validation: The number of videos to keep for validation.
-        train_limit: If positive, the number of training clips to keep.
-        validation_limit: If positive, the number of validation clips to
-            keep.
+        validation: The number of videos to keep for validation (defaults to
+            1000).
+        train_limit: If positive, the number of training clips to keep (defaults
+            to 0, for all).
+        validation_limit: If positive, the number of validation clips to keep
+            (defaults to 0, for all).
 
     Returns:
         The parts.

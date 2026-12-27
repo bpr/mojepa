@@ -1,4 +1,4 @@
-"""A few steps of a model at its full width, on made-up data.
+"""Times a few steps of a model at its full width, on made-up data.
 
 `tools/gpu_check.sh` chooses the batch sizes:
 
@@ -27,7 +27,7 @@ from std.sys import argv
 from std.time import perf_counter_ns
 from std.utils.numerics import isfinite
 
-from minigrad import DT, Device, Tensor, graph
+from minigrad import Device, Tensor, graph
 from minigrad.runtime.contraction import Rounding, choose_tiles, contraction_ptx
 from minigrad.runtime.cuda import MIB, cuda
 from minigrad.runtime.dense import dense_ptx
@@ -294,15 +294,16 @@ def _write_kernels(directory: String) raises:
 
 def main() raises:
     var check = Check()
-    if check.model == "image" or check.model == "vit":
-        _image(check)
-    elif check.model == "video":
-        _video(check)
-    elif check.model == "ac":
-        _ac(check)
-    elif check.model == "planning":
-        _planning(check)
-    else:
-        raise Error(t"no model '{check.model}'")
+    match check.model:
+        case "image" | "vit":
+            _image(check)
+        case "video":
+            _video(check)
+        case "ac":
+            _ac(check)
+        case "planning":
+            _planning(check)
+        case _:
+            raise Error(t"no model '{check.model}'")
     if check.kernels:
         _write_kernels(check.kernels)

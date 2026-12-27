@@ -3,7 +3,6 @@ narrow, to keep the fixtures small."""
 
 from std.testing import TestSuite, assert_equal, assert_raises, assert_true
 
-from fixtures import Case, check_state, near, prepare
 from minigrad import Tensor
 from mojepa import (
     DetHead,
@@ -15,6 +14,7 @@ from mojepa import (
     average_precision,
     eval_mode,
 )
+from fixtures import Case, check_state, near, prepare
 
 
 def _narrow() raises -> VideoJEPA:
@@ -47,8 +47,8 @@ def test_unroll() raises:
     for i in range(len(state)):
         # As the training pass before it left them.
         ref name = state.names[i]
-        var estimate = "running" in name
-        var key = String("after." if estimate else "p.", name)
+        var kind = "after" if "running" in name else "p"
+        var key = String(t"{kind}.{name}")
         _ = state.tensors[i].assign(c[key])
     with eval_mode():
         var states = m.encode(c["x0"].slice(0, 0, 1))

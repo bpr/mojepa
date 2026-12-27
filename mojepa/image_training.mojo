@@ -131,66 +131,67 @@ struct ImageConfig(Copyable):
         Raises:
             Error: If there is no such setting, or the value does not fit.
         """
-        if key == "meta.seed":
-            self.seed = atol(value)
-        elif key == "data.batch_size":
-            self.batch_size = _positive(key, value)
-        elif key == "model.type":
-            if value not in ("resnet", "vit_s", "vit_b"):
-                raise Error(t"{key}={value}: not resnet, vit_s, or vit_b")
-            self.model = value
-        elif key == "model.patch_size":
-            self.patch_size = _positive(key, value)
-        elif key == "model.width":
-            self.width = _positive(key, value)
-        elif key == "model.use_projector":
-            self.use_projector = _flag(key, value)
-        elif key == "model.proj_hidden_dim":
-            self.proj_hidden_dim = _positive(key, value)
-        elif key == "model.proj_output_dim":
-            self.proj_output_dim = _positive(key, value)
-        elif key == "loss.type":
-            if value not in ("vicreg", "bcs"):
-                raise Error(t"{key}={value}: not vicreg or bcs")
-            self.loss = value
-        elif key == "loss.std_coeff":
-            self.std_coeff = atof(value)
-        elif key == "loss.cov_coeff":
-            self.cov_coeff = atof(value)
-        elif key == "loss.lmbd":
-            self.lmbd = atof(value)
-        elif key == "optim.epochs":
-            self.epochs = _positive(key, value)
-        elif key == "optim.lr":
-            self.lr = atof(value)
-        elif key == "optim.probe_lr":
-            self.probe_lr = atof(value)
-        elif key == "optim.weight_decay":
-            self.weight_decay = atof(value)
-        elif key == "optim.warmup_epochs":
-            self.warmup_epochs = atol(value)
-        elif key == "optim.warmup_start_lr":
-            self.warmup_start_lr = atof(value)
-        elif key == "optim.min_lr":
-            self.min_lr = atof(value)
-        elif key == "logging.log_every":
-            self.log_every = atol(value)
-        elif key == "logging.save_every":
-            self.save_every = atol(value)
-        elif key == "training.use_amp":
-            self.use_amp = _flag(key, value)
-        elif key == "training.dtype":
-            if value != "bfloat16":
-                raise Error(
-                    t"{key}={value}: only bfloat16 (float16 would need the"
-                    t" loss scaled)"
-                )
-        elif key == "meta.device":
-            self.device = Device.named(value)
-        elif key == "meta.out_dir":
-            self.out_dir = value
-        else:
-            raise Error(t"no setting '{key}'")
+        match key:
+            case "meta.seed":
+                self.seed = atol(value)
+            case "data.batch_size":
+                self.batch_size = _positive(key, value)
+            case "model.type":
+                if value not in ("resnet", "vit_s", "vit_b"):
+                    raise Error(t"{key}={value}: not resnet, vit_s, or vit_b")
+                self.model = value
+            case "model.patch_size":
+                self.patch_size = _positive(key, value)
+            case "model.width":
+                self.width = _positive(key, value)
+            case "model.use_projector":
+                self.use_projector = _flag(key, value)
+            case "model.proj_hidden_dim":
+                self.proj_hidden_dim = _positive(key, value)
+            case "model.proj_output_dim":
+                self.proj_output_dim = _positive(key, value)
+            case "loss.type":
+                if value not in ("vicreg", "bcs"):
+                    raise Error(t"{key}={value}: not vicreg or bcs")
+                self.loss = value
+            case "loss.std_coeff":
+                self.std_coeff = atof(value)
+            case "loss.cov_coeff":
+                self.cov_coeff = atof(value)
+            case "loss.lmbd":
+                self.lmbd = atof(value)
+            case "optim.epochs":
+                self.epochs = _positive(key, value)
+            case "optim.lr":
+                self.lr = atof(value)
+            case "optim.probe_lr":
+                self.probe_lr = atof(value)
+            case "optim.weight_decay":
+                self.weight_decay = atof(value)
+            case "optim.warmup_epochs":
+                self.warmup_epochs = atol(value)
+            case "optim.warmup_start_lr":
+                self.warmup_start_lr = atof(value)
+            case "optim.min_lr":
+                self.min_lr = atof(value)
+            case "logging.log_every":
+                self.log_every = atol(value)
+            case "logging.save_every":
+                self.save_every = atol(value)
+            case "training.use_amp":
+                self.use_amp = _flag(key, value)
+            case "training.dtype":
+                if value != "bfloat16":
+                    raise Error(
+                        t"{key}={value}: only bfloat16 (float16 would need the"
+                        t" loss scaled)"
+                    )
+            case "meta.device":
+                self.device = Device.named(value)
+            case "meta.out_dir":
+                self.out_dir = value
+            case _:
+                raise Error(t"no setting '{key}'")
 
 
 def _positive(key: String, value: String) raises -> Int:
@@ -209,11 +210,13 @@ def _flag(key: String, value: String) raises -> Bool:
 
 def _backbone(config: ImageConfig) raises -> AnyBackbone:
     """The network that `config` names, with new weights."""
-    if config.model == "vit_s":
-        return vit_s(patch_size=config.patch_size)
-    if config.model == "vit_b":
-        return vit_b(patch_size=config.patch_size)
-    return ResNet18(width=config.width)
+    match config.model:
+        case "vit_s":
+            return vit_s(patch_size=config.patch_size)
+        case "vit_b":
+            return vit_b(patch_size=config.patch_size)
+        case _:
+            return ResNet18(width=config.width)
 
 
 struct LinearProbe(Copyable, Module, Stateful):
@@ -227,7 +230,7 @@ struct LinearProbe(Copyable, Module, Stateful):
 
         Args:
             features_dim: The size of a feature vector.
-            classes: The number of classes.
+            classes: The number of classes (defaults to 10).
         """
         self.classifier = Linear(features_dim, classes)
 
@@ -666,10 +669,5 @@ def _fixed(value: Float64, digits: Int) -> String:
     var n = Int(round(abs(value) * Float64(scale)))
     var fraction = String(n % scale)
     var sign = "-" if value < 0.0 and n > 0 else ""
-    return String(
-        sign,
-        n // scale,
-        ".",
-        "0" * (digits - fraction.byte_length()),
-        fraction,
-    )
+    var zeros = "0" * (digits - fraction.byte_length())
+    return String(t"{sign}{n // scale}.{zeros}{fraction}")

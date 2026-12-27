@@ -1,4 +1,4 @@
-"""Train ac_video_jepa in the two-rooms world, and plan with it.
+"""Trains ac_video_jepa in the two-rooms world, and plans with it.
 
     pixi run ac-video-jepa [SETTING=VALUE ...]
 
@@ -35,12 +35,13 @@ def main() raises:
             raise Error(t"'{arg}' is not SETTING=VALUE")
         var key = String(arg[byte=:at])
         var value = String(arg[byte = at + 1 :])
-        if key == "meta.load_model":
-            resume = value == "true"
-        elif key == "meta.eval_only_mode":
-            evaluate = value == "true"
-        else:
-            config.set(key, value)
+        match key:
+            case "meta.load_model":
+                resume = value == "true"
+            case "meta.eval_only_mode":
+                evaluate = value == "true"
+            case _:
+                config.set(key, value)
 
     var latest = String(t"{config.out_dir}/latest.safetensors")
     resume = resume or evaluate

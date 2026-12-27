@@ -20,6 +20,8 @@ representations they cannot influence, to show what is in them: the frame
 itself, and where its digits are.
 """
 
+from std.os import abort
+
 from minigrad import Tensor
 from minigrad.nn import BatchNorm, Conv2d, Linear, Module, collect
 
@@ -152,11 +154,12 @@ struct VideoJEPA(Copyable, Module, Stateful):
         """Draws the weights as PyTorch does by default.
 
         Args:
-            hidden: The channels at the start of the encoder.
-            features: The size of the representation of a pixel. The
-                projector's layers have four times as many.
-            predictor_hidden: The channels at the start of the predictor.
-            in_channels: The channels of a frame.
+            hidden: The channels at the start of the encoder (defaults to 32).
+            features: The size of the representation of a pixel (defaults to
+                16). The projector's layers have four times as many.
+            predictor_hidden: The channels at the start of the predictor
+                (defaults to 32).
+            in_channels: The channels of a frame (defaults to 1).
 
         Raises:
             Error: If the layers cannot be allocated.
@@ -269,7 +272,9 @@ struct VideoJEPA(Copyable, Module, Stateful):
                 prediction = sum + error
             else:
                 prediction = error
-        var mean = prediction.value() * (1.0 / Float64(steps))
+        guard case .some(total) = prediction else:
+            abort("VideoJEPA: `unroll()` gives one prediction per step")
+        var mean = total * (1.0 / Float64(steps))
         return VideoTerms(
             spread.loss + mean, mean, spread.variance, spread.covariance
         )
@@ -321,8 +326,8 @@ struct ImageDecoder(Copyable, Module, Stateful):
 
         Args:
             features: The size of the representation of a pixel.
-            out_channels: The channels of a frame.
-            hidden: The channels between the convolutions.
+            out_channels: The channels of a frame (defaults to 1).
+            hidden: The channels between the convolutions (defaults to 16).
 
         Raises:
             Error: If the layers cannot be allocated.

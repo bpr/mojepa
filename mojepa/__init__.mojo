@@ -45,7 +45,7 @@ from .planning import (
     evaluate_unroll,
 )
 from .rearrange import rearrange
-from .resnet import Backbone, ResNet5, ResNet18
+from .resnet import Backbone, ResNet18, ResNet5
 from .state import StateDict, Stateful
 from .two_rooms import (
     Layout,

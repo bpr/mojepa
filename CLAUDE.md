@@ -11,11 +11,13 @@ AGENTS.md.
 
 ## Workflow
 
-- Load the `mojo-syntax` skill before writing or reviewing Mojo, and read
-  minigrad's two style skills (paths in AGENTS.md). Add
-  `mojo-gpu-fundamentals` for GPU code. The Modular skills are installed
-  from `~/src/mojo/repos/skills` by symlinks in `~/.claude/skills/`;
-  `git pull` there to update them.
+- Load the `mojo-syntax` skill before writing or reviewing Mojo, together
+  with this repository's `mojo-code-style` skill, and
+  `mojo-docstring-style` for doc strings. Add `mojo-gpu-fundamentals` for
+  GPU code. The Modular skills are installed from `~/src/mojo/repos/skills`
+  by symlinks in `~/.claude/skills/`; `git pull` there to update them. The
+  style skills live in `.claude/skills/` and say how to refresh their
+  copies of the guides.
 - Run single test files while iterating; run `pixi run test` and
   `pixi run format` before calling a change done.
 - After a change to `../minigrad`, run its tests as well, and follow its

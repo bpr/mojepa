@@ -106,7 +106,8 @@ def test_evaluation_counts() raises:
     )
     var bias = List[Float64](length=10, fill=0.0)
     bias[1] = 3.0
-    var b = trainer.probe.classifier.bias.value()
+    guard case .some(b) = trainer.probe.classifier.bias else:
+        raise Error("the probe has no bias")
     _ = b.assign(Tensor.from_list(bias, [10]))
     var before = _snapshot(trainer)
     # Whatever the mode, it uses the running estimates and keeps them.
@@ -285,10 +286,12 @@ def test_errors() raises:
     var trainer = ImageTrainer(_config("vicreg", 1))
     with assert_raises(contains="20 images for batches of 32"):
         _ = trainer.train_epoch(_data(20, 1))
+    # In the last layer: a rectifier would turn NaN into 0.
+    guard case .some(ref projector) = trainer.model.projector else:
+        raise Error("the model has no projector")
+    ref w = projector.fc3.weight
+    _ = w.assign((w.detach() / 0.0).contiguous().realize())
     with assert_raises(contains="the loss is"):
-        # In the last layer: a rectifier would turn NaN into 0.
-        ref w = trainer.model.projector.value().fc3.weight
-        _ = w.assign((w.detach() / 0.0).contiguous().realize())
         _ = trainer.train_epoch(_data(32, 1))
 
 

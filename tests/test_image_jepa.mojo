@@ -4,10 +4,10 @@ training run. The networks are narrow, to keep the fixtures small."""
 from std.math import sqrt
 from std.testing import TestSuite, assert_equal, assert_raises, assert_true
 
-from fixtures import Case, check_state, near, prepare
 from minigrad import Tensor, graph
 from mojepa import ImageSSL, ResNet18, StateDict, VICRegLoss, eval_mode
 from mojepa.optim import LARS, ParamGroup
+from fixtures import Case, check_state, near, prepare
 
 
 def test_resnet18() raises:

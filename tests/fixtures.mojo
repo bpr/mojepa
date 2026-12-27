@@ -17,7 +17,7 @@ def has_gpu() -> Bool:
         _ = Tensor.ones(1).to("CUDA")
         return True
     except e:
-        print("skipped:", e)
+        print(t"skipped: {e}")
         return False
 
 
@@ -40,10 +40,9 @@ struct Case(Movable):
 
     def __getitem__(self, key: String) raises -> Tensor:
         var full = String(t"{self.name}/{key}")
-        var t = self.all.get(full)
-        if not t:
+        guard case .some(t) = self.all.get(full) else:
             raise Error(t"no fixture {full}")
-        return t.value()
+        return t
 
     def input(self, key: String) raises -> Tensor:
         """An input that takes a gradient."""

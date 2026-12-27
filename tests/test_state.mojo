@@ -1,26 +1,18 @@
 """Checkpoints, evaluation modes, and `rearrange`."""
 
-from std.os import remove
 from std.os.path import exists
 from std.tempfile import TemporaryDirectory
 from std.testing import TestSuite, assert_equal, assert_raises, assert_true
 
-from fixtures import Case, vector
 from minigrad import DT, Tensor
 from minigrad.nn import BatchNorm, Conv2d, Linear, Module, collect
 from minigrad.safetensors import safe_load
-from mojepa import (
-    StateDict,
-    Stateful,
-    eval_mode,
-    mse_loss,
-    no_grad,
-    rearrange,
-)
+from mojepa import StateDict, Stateful, eval_mode, mse_loss, no_grad, rearrange
 from mojepa.nn import GRU
 from mojepa.optim import AdamW, ParamGroup
 from mojepa.schedulers import CosineWithWarmup
 from mojepa.state import join
+from fixtures import Case, vector
 
 
 struct Net(Module, Stateful):

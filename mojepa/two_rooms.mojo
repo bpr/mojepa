@@ -14,13 +14,13 @@ agent moves. These are `WallDataset`, `DotWall`, and `Normalizer` of
 Positions are `(x, y)` in pixels, with `y` pointing down.
 """
 
-from std.math import acos, copysign, cos, exp, log, pi, sin, sqrt
+from std.math import acos, clamp, copysign, cos, exp, log, pi, sin, sqrt
 
 from minigrad import DT, Tensor
 
 from .augment import Random
 
-comptime Vec2 = SIMD[DType.float64, 2]
+comptime Vec2 = SIMD[.float64, 2]
 """A position or a displacement, `(x, y)`."""
 
 comptime LOCATION_MEAN = Vec2(31.5863, 32.0618)
@@ -794,5 +794,5 @@ def _von_mises(concentration: Float64, mut random: Random) -> Float64:
         var c = k * (r - f)
         var u = 1.0 - random.uniform()  # never 0
         if c * (2.0 - c) > u or log(c / u) + 1.0 >= c:
-            var angle = acos(max(min(f, 1.0), -1.0))
+            var angle = acos(clamp(f, -1.0, 1.0))
             return angle if random.uniform() < 0.5 else -angle

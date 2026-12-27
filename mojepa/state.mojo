@@ -283,12 +283,10 @@ struct StateDict(Movable, Sized):
         var read = safe_load(path, "num_batches_tracked")
         for i in range(len(self)):
             ref name = self.names[i]
-            var found = read.get(name)
-            if not found:
+            guard case .some(new) = read.get(name) else:
                 if strict:
                     raise Error(t"{path}: no tensor '{name}'")
                 continue
-            ref new = found.value()
             ref old = self.tensors[i]
             if new.shape() != old.shape() or new.dtype() != old.dtype():
                 raise Error(
@@ -307,23 +305,27 @@ struct StateDict(Movable, Sized):
 
 def _dtype_name(dtype: DT, name: String) raises -> String:
     """The safetensors name of `dtype`, the type of tensor `name`."""
-    if dtype == DT.float32:
-        return "F32"
-    if dtype == DT.float64:
-        return "F64"
-    if dtype == DT.int64:
-        return "I64"
-    if dtype == DT.int32:
-        return "I32"
-    if dtype == DT.int16:
-        return "I16"
-    if dtype == DT.int8:
-        return "I8"
-    if dtype == DT.uint8:
-        return "U8"
-    if dtype == DT.bool:
-        return "BOOL"
-    raise Error(t"StateDict.save: '{name}' is {dtype}, which cannot be loaded")
+    match dtype:
+        case DT.float32:
+            return "F32"
+        case DT.float64:
+            return "F64"
+        case DT.int64:
+            return "I64"
+        case DT.int32:
+            return "I32"
+        case DT.int16:
+            return "I16"
+        case DT.int8:
+            return "I8"
+        case DT.uint8:
+            return "U8"
+        case DT.bool:
+            return "BOOL"
+        case _:
+            raise Error(
+                t"StateDict.save: '{name}' is {dtype}, which cannot be loaded"
+            )
 
 
 def _quote(name: String) raises -> String:
@@ -331,7 +333,8 @@ def _quote(name: String) raises -> String:
     for b in name.as_bytes():
         if b < 32:
             raise Error("StateDict.save: control character in a name")
-    return String('"', name.replace("\\", "\\\\").replace('"', '\\"'), '"')
+    var escaped = name.replace("\\", "\\\\").replace('"', '\\"')
+    return String(t'"{escaped}"')
 
 
 def _rename(var old: String, var new: String) raises:

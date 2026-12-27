@@ -57,8 +57,10 @@ struct CosineWithWarmup(Movable, Stateful):
         Args:
             optimizer: The optimizer.
             total_steps: The number of steps to the end of the decay.
-            warmup_ratio: The fraction of the steps that warm up.
-            min_lr: The learning rate at the end of the decay.
+            warmup_ratio: The fraction of the steps that warm up (defaults to
+                0.1).
+            min_lr: The learning rate at the end of the decay (defaults to
+                1e-5).
 
         Raises:
             Error: If `warmup_ratio` leaves no step for the decay.
@@ -82,7 +84,7 @@ struct CosineWithWarmup(Movable, Stateful):
 
         Args:
             step: The number of steps taken before it.
-            group: The index of the parameter group.
+            group: The index of the parameter group (defaults to 0).
 
         Returns:
             The learning rate.
@@ -177,8 +179,8 @@ struct WarmupCosineScheduler(Copyable):
                 eb_jepa divides by zero).
             max_epochs: The number of epochs to the end of the decay.
             base_lr: The learning rate at the end of the warmup.
-            min_lr: The learning rate at the end of the decay.
-            warmup_start_lr: The learning rate of epoch 0.
+            min_lr: The learning rate at the end of the decay (defaults to 0.0).
+            warmup_start_lr: The learning rate of epoch 0 (defaults to 3e-5).
 
         Raises:
             Error: If `warmup_epochs` is 1, or leaves no epoch for the

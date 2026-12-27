@@ -132,88 +132,89 @@ struct ActionConfig(Copyable):
         Raises:
             Error: If there is no such setting, or the value does not fit.
         """
-        if key == "meta.seed":
-            self.seed = atol(value)
-        elif key == "data.batch_size":
-            self.batch_size = _positive(key, value)
-        elif key == "data.size":
-            self.epoch_size = _positive(key, value)
-        elif key == "data.sample_length":
-            self.rooms.sample_steps = _positive(key, value)
-        elif key == "data.n_steps":
-            self.rooms.walk_steps = _positive(key, value)
-        elif key == "data.cross_wall_rate":
-            self.rooms.cross_wall_rate = atof(value)
-        elif key == "data.fix_wall":
-            # eb_jepa's fix_wall_location and fix_door_location.
-            self.rooms.fixed = None
-            if _flag(key, value):
-                self.rooms.fixed = Layout(32, 18)
-        elif key == "model.henc":
-            self.channels[1] = _positive(key, value)
-        elif key == "model.dstc":
-            self.channels[2] = _positive(key, value)
-        elif key == "model.features":
-            self.features = _positive(key, value)
-        elif key == "model.nsteps":
-            self.steps = _positive(key, value)
-        elif key == "model.regularizer.std_coeff":
-            self.weights.std_coeff = atof(value)
-        elif key == "model.regularizer.cov_coeff":
-            self.weights.cov_coeff = atof(value)
-        elif key == "model.regularizer.sim_coeff_t":
-            self.weights.sim_coeff = atof(value)
-        elif key == "model.regularizer.idm_coeff":
-            self.weights.idm_coeff = atof(value)
-        elif key == "model.regularizer.first_t_only":
-            self.weights.first_only = _flag(key, value)
-        elif key == "model.regularizer.use_proj":
-            self.project = _flag(key, value)
-        elif key == "optim.epochs":
-            self.epochs = _positive(key, value)
-        elif key == "optim.lr":
-            self.lr = atof(value)
-        elif key == "optim.weight_decay":
-            self.weight_decay = atof(value)
-        elif key == "optim.grad_clip_enc":
-            self.clip_encoder = atof(value)
-        elif key == "optim.grad_clip_pred":
-            self.clip_predictor = atof(value)
-        elif key == "meta.plan_every":
-            self.plan_every = atol(value)
-        elif key == "meta.num_eval_episodes":
-            self.episodes = _positive(key, value)
-        elif key == "env.n_allowed_steps":
-            self.episode_steps = _positive(key, value)
-        elif key == "planner.planner_name":
-            self.planner.kind = PlannerKind.named(value)
-            self.planner.std = PlannerConfig(self.planner.kind).std
-        elif key == "planner.plan_length":
-            self.planner.horizon = _positive(key, value)
-        elif key == "planner.n_iters":
-            self.planner.rounds = _positive(key, value)
-        elif key == "planner.num_samples":
-            self.planner.samples = _positive(key, value)
-        elif key == "planner.num_elites":
-            self.planner.elites = _positive(key, value)
-        elif key == "logging.log_every":
-            self.progress_every = atol(value)
-        elif key == "logging.save_every_n_epochs":
-            self.save_every = atol(value)
-        elif key == "training.use_amp":
-            self.use_amp = _flag(key, value)
-        elif key == "training.dtype":
-            if value != "bfloat16":
-                raise Error(
-                    t"{key}={value}: only bfloat16 (float16 would need the"
-                    t" loss scaled)"
-                )
-        elif key == "meta.device":
-            self.device = Device.named(value)
-        elif key == "meta.out_dir":
-            self.out_dir = value
-        else:
-            raise Error(t"no setting '{key}'")
+        match key:
+            case "meta.seed":
+                self.seed = atol(value)
+            case "data.batch_size":
+                self.batch_size = _positive(key, value)
+            case "data.size":
+                self.epoch_size = _positive(key, value)
+            case "data.sample_length":
+                self.rooms.sample_steps = _positive(key, value)
+            case "data.n_steps":
+                self.rooms.walk_steps = _positive(key, value)
+            case "data.cross_wall_rate":
+                self.rooms.cross_wall_rate = atof(value)
+            case "data.fix_wall":
+                # eb_jepa's fix_wall_location and fix_door_location.
+                self.rooms.fixed = None
+                if _flag(key, value):
+                    self.rooms.fixed = Layout(32, 18)
+            case "model.henc":
+                self.channels[1] = _positive(key, value)
+            case "model.dstc":
+                self.channels[2] = _positive(key, value)
+            case "model.features":
+                self.features = _positive(key, value)
+            case "model.nsteps":
+                self.steps = _positive(key, value)
+            case "model.regularizer.std_coeff":
+                self.weights.std_coeff = atof(value)
+            case "model.regularizer.cov_coeff":
+                self.weights.cov_coeff = atof(value)
+            case "model.regularizer.sim_coeff_t":
+                self.weights.sim_coeff = atof(value)
+            case "model.regularizer.idm_coeff":
+                self.weights.idm_coeff = atof(value)
+            case "model.regularizer.first_t_only":
+                self.weights.first_only = _flag(key, value)
+            case "model.regularizer.use_proj":
+                self.project = _flag(key, value)
+            case "optim.epochs":
+                self.epochs = _positive(key, value)
+            case "optim.lr":
+                self.lr = atof(value)
+            case "optim.weight_decay":
+                self.weight_decay = atof(value)
+            case "optim.grad_clip_enc":
+                self.clip_encoder = atof(value)
+            case "optim.grad_clip_pred":
+                self.clip_predictor = atof(value)
+            case "meta.plan_every":
+                self.plan_every = atol(value)
+            case "meta.num_eval_episodes":
+                self.episodes = _positive(key, value)
+            case "env.n_allowed_steps":
+                self.episode_steps = _positive(key, value)
+            case "planner.planner_name":
+                self.planner.kind = PlannerKind.named(value)
+                self.planner.std = PlannerConfig(self.planner.kind).std
+            case "planner.plan_length":
+                self.planner.horizon = _positive(key, value)
+            case "planner.n_iters":
+                self.planner.rounds = _positive(key, value)
+            case "planner.num_samples":
+                self.planner.samples = _positive(key, value)
+            case "planner.num_elites":
+                self.planner.elites = _positive(key, value)
+            case "logging.log_every":
+                self.progress_every = atol(value)
+            case "logging.save_every_n_epochs":
+                self.save_every = atol(value)
+            case "training.use_amp":
+                self.use_amp = _flag(key, value)
+            case "training.dtype":
+                if value != "bfloat16":
+                    raise Error(
+                        t"{key}={value}: only bfloat16 (float16 would need the"
+                        t" loss scaled)"
+                    )
+            case "meta.device":
+                self.device = Device.named(value)
+            case "meta.out_dir":
+                self.out_dir = value
+            case _:
+                raise Error(t"no setting '{key}'")
 
 
 @fieldwise_init

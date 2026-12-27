@@ -4,7 +4,6 @@ world simple enough to know the answer."""
 from std.math import sqrt
 from std.testing import TestSuite, assert_equal, assert_raises, assert_true
 
-from fixtures import Case
 from minigrad import Tensor
 from mojepa import (
     ActionJEPA,
@@ -18,6 +17,7 @@ from mojepa import (
     evaluate_unroll,
 )
 from mojepa.planning import fit_elites
+from fixtures import Case
 
 
 def _narrow() raises -> ActionJEPA:

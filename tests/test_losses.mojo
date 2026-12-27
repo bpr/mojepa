@@ -4,7 +4,6 @@ losses are for: embeddings do not collapse."""
 from std.math import sqrt
 from std.testing import TestSuite, assert_equal, assert_raises, assert_true
 
-from fixtures import Case
 from minigrad import Tensor, graph
 from mojepa import BCS, StateDict, VICRegLoss
 from mojepa.losses import (
@@ -14,6 +13,7 @@ from mojepa.losses import (
     random_directions,
 )
 from mojepa.optim import AdamW, ParamGroup
+from fixtures import Case
 
 
 def _batches() -> List[String]:

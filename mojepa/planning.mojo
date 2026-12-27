@@ -12,7 +12,7 @@ drift from what really happens. These are the planners and the evaluations
 of `eb_jepa/planning.py`.
 """
 
-from std.math import exp, sqrt
+from std.math import align_up, exp, sqrt
 
 from minigrad import DT, Tensor
 from minigrad.jit import MiniJit
@@ -54,11 +54,13 @@ struct PlannerKind(Equatable, TrivialRegisterPassable, Writable):
         Raises:
             Error: If there is none of that name.
         """
-        if name == "mppi":
-            return Self.MPPI
-        if name == "cem":
-            return Self.CEM
-        raise Error(t"no planner '{name}': mppi or cem")
+        match name:
+            case "mppi":
+                return Self.MPPI
+            case "cem":
+                return Self.CEM
+            case _:
+                raise Error(t"no planner '{name}': mppi or cem")
 
 
 struct PlannerConfig(Copyable):
@@ -89,7 +91,7 @@ struct PlannerConfig(Copyable):
         """Creates the default settings.
 
         Args:
-            kind: How the next actions are drawn.
+            kind: How the next actions are drawn (defaults to `MPPI`).
         """
         self.kind = kind
         self.horizon = 90
@@ -202,7 +204,7 @@ struct Planner(Movable):
 
         Args:
             config: The settings.
-            seed: Determines the actions it tries.
+            seed: Determines the actions it tries (defaults to 0).
         """
         self.config = config.copy()
         self._random = Random(seed)
@@ -294,9 +296,7 @@ struct Planner(Movable):
         if length == 0:
             raise Error(t"Planner: {n} sequences of no actions")
         # Actions of 0 fill up the last ones, and do not count.
-        var steps = _HORIZON_STEP * (
-            (length + _HORIZON_STEP - 1) // _HORIZON_STEP
-        )
+        var steps = align_up(length, _HORIZON_STEP)
         if length <= self.config.horizon:
             steps = min(steps, self.config.horizon)
         var values = List[Float64](length=n * 2 * steps, fill=0.0)
@@ -395,9 +395,9 @@ def evaluate_planning(
         model: The model.
         rooms: The world.
         config: The planner's settings.
-        episodes: The number of episodes.
-        steps: The number of actions in each.
-        seed: Determines the episodes and the actions tried.
+        episodes: The number of episodes (defaults to 20).
+        steps: The number of actions in each (defaults to 200).
+        seed: Determines the episodes and the actions tried (defaults to 0).
 
     Returns:
         How the episodes ended.
@@ -456,9 +456,9 @@ def evaluate_unroll(
         head: Finds positions in representations.
         rooms: The world, whose `sample_steps` is the length of the
             trajectories.
-        batches: The number of batches.
-        batch_size: The trajectories in each.
-        seed: Determines the trajectories.
+        batches: The number of batches (defaults to 4).
+        batch_size: The trajectories in each (defaults to 4).
+        seed: Determines the trajectories (defaults to 0).
 
     Returns:
         The errors, averaged over the trajectories.

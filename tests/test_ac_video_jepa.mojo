@@ -3,15 +3,9 @@ narrow, to keep the fixtures small."""
 
 from std.testing import TestSuite, assert_equal, assert_raises, assert_true
 
-from fixtures import Case, check_state, near, prepare
 from minigrad import Tensor
-from mojepa import (
-    ActionJEPA,
-    ActionLoss,
-    PositionHead,
-    StateDict,
-    eval_mode,
-)
+from mojepa import ActionJEPA, ActionLoss, PositionHead, StateDict, eval_mode
+from fixtures import Case, check_state, near, prepare
 
 
 def _narrow(*, project: Bool) raises -> ActionJEPA:

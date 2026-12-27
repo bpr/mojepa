@@ -3,10 +3,10 @@ to keep the fixtures small."""
 
 from std.testing import TestSuite, assert_equal, assert_raises, assert_true
 
-from fixtures import Case
 from minigrad import Tensor
 from mojepa import StateDict, VisionTransformer, vit_b, vit_s
 from mojepa.nn import MultiheadAttention
+from fixtures import Case
 
 
 def _check(c: Case, state: StateDict, x: Tensor, y: Tensor) raises:
@@ -81,7 +81,9 @@ def test_full_sizes() raises:
     )
     _check_std(block.fc1.weight, (2.0 / (5.0 * 768.0)) ** 0.5)
     _check_std(block.fc2.weight, (2.0 / (5.0 * 768.0)) ** 0.5)
-    _check_std(block.fc1.bias.value(), 1e-6)
+    guard case .some(bias) = block.fc1.bias else:
+        raise Error("the layer has no bias")
+    _check_std(bias, 1e-6)
     assert_equal(b.class_token.abs().max().item(), 0.0)
 
 

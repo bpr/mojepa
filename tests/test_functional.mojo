@@ -2,7 +2,6 @@
 
 from std.testing import TestSuite, assert_equal, assert_raises, assert_true
 
-from fixtures import Case, vector
 from minigrad import DT, Tensor, autocast
 from mojepa import (
     adaptive_avg_pool2d,
@@ -14,6 +13,7 @@ from mojepa import (
     max_pool2d,
     mse_loss,
 )
+from fixtures import Case, vector
 
 
 def test_erf() raises:

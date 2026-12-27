@@ -109,7 +109,7 @@ struct BasicBlock(Copyable, Module, Stateful):
         Args:
             in_channels: The channels of the input.
             out_channels: The channels of the output.
-            stride: The factor by which height and width shrink.
+            stride: The factor by which height and width shrink (defaults to 1).
             plain: Whether to be eb_jepa's `ResidualBlock` instead: the
                 same layers, but drawn as PyTorch does by default, and
                 with `downsample` named `shortcut`.
@@ -199,9 +199,9 @@ struct ResNet18(Backbone, Copyable):
         """Draws the weights as torchvision and eb_jepa do.
 
         Args:
-            in_channels: The channels of the images.
-            width: The channels of the first of the four stages; each
-                later one has twice as many as the one before.
+            in_channels: The channels of the images (defaults to 3).
+            width: The channels of the first of the four stages; each later one
+                has twice as many as the one before (defaults to 64).
 
         Raises:
             Error: If the layers cannot be allocated.
