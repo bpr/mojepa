@@ -82,6 +82,14 @@ pixi run image-jepa model.type=vit_s data.batch_size=512 \
 
 At this batch size ViT-S holds 4.3 GB of GPU memory.
 
+**Result.** With this command, in mixed precision on an A10, the linear
+probe gets 41.9% of the test images right after 100 epochs. eb_jepa publishes
+no accuracy for its transformers, so its own program was run on the same kind
+of GPU with the same settings: it gets 41.6%, and its loss ends at 0.796, here
+at 0.790. That is one run of each, with `float16` there and `bfloat16` here.
+Both are less than half of what the ResNet reaches. PyTorch is faster: its run
+took 30 minutes, this one 57.
+
 ## Training video_jepa
 
 ```sh
@@ -264,10 +272,6 @@ MiB, to choose). It prints the time, the memory, and the slowest kernel of
 each, and stops at the first failure or error of the driver. It needs no
 dataset, and refuses a GPU that drives a display. `DEVICE=cpu` rehearses
 it without a GPU.
-
-## Next
-
-1. A training run of `image_jepa` with a ViT backbone.
 
 ## License
 
