@@ -87,8 +87,9 @@ probe gets 41.9% of the test images right after 100 epochs. eb_jepa publishes
 no accuracy for its transformers, so its own program was run on the same kind
 of GPU with the same settings: it gets 41.6%, and its loss ends at 0.796, here
 at 0.790. That is one run of each, with `float16` there and `bfloat16` here.
-Both are less than half of what the ResNet reaches. PyTorch is faster: its run
-took 30 minutes, this one 57.
+Both are less than half of what the ResNet reaches. PyTorch's run took 30
+minutes and this one 57; since then minigrad's products have become faster,
+and an epoch takes 18 s instead of 33, as in PyTorch.
 
 ## Training video_jepa
 
@@ -183,7 +184,7 @@ The processors there are several times slower than a desktop's, so what the
 CPU does counts. `image_jepa` and `video_jepa` make a batch in several
 threads, and the next one while the GPU computes. In mixed precision, the
 default of `image_jepa` and `ac_video_jepa`, a step of the first at 256 takes
-0.21 s on an A10, and one of the second at 384 takes 0.49 s. For what trains
+0.21 s on an A10, and one of the second at 384 takes 0.46 s. For what trains
 in `float32`, `MINIGRAD_MATMUL_PRECISION=medium` rounds only the operands of
 products to `bfloat16`: those steps then take 0.26 and 0.60 s, instead of
 0.42 and 0.70.

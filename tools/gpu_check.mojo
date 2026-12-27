@@ -29,7 +29,8 @@ from std.utils.numerics import isfinite
 from minigrad import DT, Device, Tensor, graph
 from minigrad.runtime.contraction import Rounding, choose_tiles, contraction_ptx
 from minigrad.runtime.cuda import MIB, cuda
-from minigrad.runtime.gpu import _in_tiles, can_run
+from minigrad.runtime.dense import dense_ptx
+from minigrad.runtime.gpu import _in_tiles, can_run, find_dense
 from minigrad.runtime.kernel import runtime
 from minigrad.runtime.ptx import choose_tiling, render
 
@@ -273,6 +274,15 @@ def _write_kernels(directory: String) raises:
                         m, n, len(plan.ak), len(plan.cb), processors, rounding
                     )
                     write(contraction_ptx(tiles, a, b, plan.stored))
+                if case .some(p) = find_dense(plan, processors):
+                    write(
+                        dense_ptx(
+                            p.a.by_term,
+                            p.b.by_term,
+                            p.blocks_k > 1,
+                            plan.stored,
+                        )
+                    )
         else:
             write(render(plan, choose_tiling(plan)))
     print(
