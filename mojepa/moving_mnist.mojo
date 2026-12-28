@@ -502,11 +502,12 @@ struct _MersenneTwister(Movable):
 
 def _shape(header: String) raises TensorError -> List[Int]:
     """The dimensions in a `.npy` file's description."""
-    var parts = header.split("'shape': (")
+    var parts = List(header.split("'shape': ("))
     if len(parts) != 2:
         raise TensorError(.format, t"no shape: {header}")
     var out = List[Int]()
-    for piece in String(parts[1]).split(")")[0].split(","):
+    var dimensions = List(parts[1].split(")"))
+    for piece in dimensions[0].split(","):
         var number = String(piece.strip())
         if number.byte_length() > 0:
             try:

@@ -36,7 +36,7 @@ def rearrange(
     var back = rearrange(frames, "(b t) c h w -> b c t h w", {"b": 8})
     ```
     """
-    var sides = pattern.split("->")
+    var sides = List(pattern.split("->"))
     if len(sides) != 2:
         raise TensorError(
             .value, t"rearrange: '{pattern}' does not have one '->'"

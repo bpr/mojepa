@@ -52,6 +52,10 @@ CUDA_VISIBLE_DEVICES=-1 ...          # hide the GPU
   minigrad itself pins Mojo 1.3, so a change made there must compile on
   both. It gets fixes and general engine work; what only eb_jepa needs
   goes here.
+- `.github/workflows/test.yml` runs the tests on GitHub, for each push to
+  `master` and each pull request; the job `nightly` runs them every Monday
+  with the newest Mojo nightly. The job `stable` runs them with Mojo 1.3.0.
+  All use minigrad's `master`, so push minigrad first.
 - Stdlib sources: `~/src/mojo/repos/modular/Mojo/stdlib/std`. Docs and
   changelog: `~/src/mojo/repos/modular/Mojo/docs` (check these when unsure
   of an API).

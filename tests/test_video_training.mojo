@@ -153,9 +153,13 @@ def test_run_writes_files() raises:
         assert_true(exists(String(t"{dir}/run/latest.safetensors")))
         assert_true(exists(String(t"{dir}/run/epoch_2.safetensors")))
         assert_true(not exists(String(t"{dir}/run/epoch_1.safetensors")))
-        var lines = open(String(t"{dir}/run/log.csv"), "r").read().split("\n")
+        var lines = List(
+            open(String(t"{dir}/run/log.csv"), "r").read().split("\n")
+        )
         assert_equal(len(lines), 4)  # a header, epochs 0 and 2, and the end
-        assert_equal(len(lines[0].split(",")), len(lines[1].split(",")))
+        assert_equal(
+            len(List(lines[0].split(","))), len(List(lines[1].split(",")))
+        )
         # A finished run has nothing left to do.
         trainer.run(data.train, data.validation)
         assert_equal(trainer.epoch(), 3)

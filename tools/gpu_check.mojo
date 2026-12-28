@@ -147,8 +147,8 @@ def _image(check: Check) raises:
     c.set("meta.out_dir", "")
     c.set("meta.device", check.device)
     for setting in check.settings:
-        var at = setting.split("=", 1)
-        c.set(String(at[0]), String(at[1]))
+        var at = setting.find("=").or_else(0)
+        c.set(String(setting[byte=:at]), String(setting[byte = at + 1 :]))
     var random = Random(1)
     var n = STEPS_PER_CALL * check.batch
     var pixels = [UInt8(random.below(256)) for _ in range(3072 * n)]
@@ -170,8 +170,8 @@ def _video(check: Check) raises:
     c.set("meta.out_dir", "")
     c.set("meta.device", check.device)
     for setting in check.settings:
-        var at = setting.split("=", 1)
-        c.set(String(at[0]), String(at[1]))
+        var at = setting.find("=").or_else(0)
+        c.set(String(setting[byte=:at]), String(setting[byte = at + 1 :]))
     # Squares that stay where they are, in videos that make two clips each,
     # and one video for validation, which nothing uses.
     var random = Random(1)
@@ -204,8 +204,8 @@ def _ac(check: Check) raises:
     c.set("meta.out_dir", "")
     c.set("meta.device", check.device)
     for setting in check.settings:
-        var at = setting.split("=", 1)
-        c.set(String(at[0]), String(at[1]))
+        var at = setting.find("=").or_else(0)
+        c.set(String(setting[byte=:at]), String(setting[byte = at + 1 :]))
     var trainer = ActionTrainer(c)
 
     def step() raises {mut trainer} -> Float64:

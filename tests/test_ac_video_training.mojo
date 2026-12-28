@@ -139,13 +139,13 @@ def test_run_writes_files() raises:
             var text = f.read()
             var lines = text.splitlines()
             assert_equal(len(lines), 4)
-            var columns = len(lines[0].split(","))
+            var columns = len(List(lines[0].split(",")))
             assert_equal(columns, 21)
             for line in lines:
-                assert_equal(len(line.split(",")), columns)
+                assert_equal(len(List(line.split(","))), columns)
             # Only the second epoch was evaluated by planning.
-            assert_equal(String(lines[1].split(",")[8]), "")
-            assert_true(String(lines[2].split(",")[8]) != "")
+            assert_equal(String(List(lines[1].split(","))[8]), "")
+            assert_true(String(List(lines[2].split(","))[8]) != "")
 
 
 def test_gpu_agrees() raises:

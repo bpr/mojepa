@@ -246,7 +246,7 @@ def test_run_writes_a_log_and_checkpoints() raises:
         assert_equal(len(lines), 4)
         assert_true(lines[0].startswith("epoch,lr,loss,invariance,bcs,"))
         for i in range(4):
-            assert_equal(len(lines[i].split(",")), 10)
+            assert_equal(len(List(lines[i].split(","))), 10)
 
 
 def test_mixed_precision() raises:
