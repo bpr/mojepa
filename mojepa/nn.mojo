@@ -7,7 +7,7 @@ optimizer trains) and `Stateful` (the same tensors under PyTorch's names).
 
 from std.math import sqrt
 
-from minigrad import Tensor
+from minigrad import Tensor, TensorError
 from minigrad.nn import Conv2d, Linear, Module
 
 from .functional import conv_transpose2d
@@ -63,7 +63,7 @@ struct ConvTranspose2d(Copyable, Module, Stateful):
         self.stride = stride
         self.padding = padding
 
-    def __call__(self, x: Tensor) raises -> Tensor:
+    def __call__(self, x: Tensor) raises TensorError -> Tensor:
         """Applies the layer.
 
         Args:
@@ -73,7 +73,7 @@ struct ConvTranspose2d(Copyable, Module, Stateful):
             The output; `conv_transpose2d()` gives its shape.
 
         Raises:
-            Error: If the shape of `x` does not fit.
+            TensorError: If the shape of `x` does not fit.
         """
         return conv_transpose2d(
             x, self.weight, self.bias, self.stride, self.padding
@@ -90,7 +90,9 @@ struct ConvTranspose2d(Copyable, Module, Stateful):
             out.append(b)
         return out^
 
-    def add_state(self, prefix: String, mut state: StateDict) raises:
+    def add_state(
+        self, prefix: String, mut state: StateDict
+    ) raises TensorError:
         """Adds `weight`, and `bias` if there is one.
 
         Args:
@@ -98,7 +100,7 @@ struct ConvTranspose2d(Copyable, Module, Stateful):
             state: The dictionary to add to.
 
         Raises:
-            Error: If a name is taken.
+            TensorError: If a name is taken.
         """
         state._add_affine(prefix, self.weight, self.bias)
 
@@ -140,7 +142,7 @@ struct GRU(Copyable, Module, Stateful):
         self.bias_ih = Tensor.uniform([n], -bound, bound)
         self.bias_hh = Tensor.uniform([n], -bound, bound)
 
-    def step(self, x: Tensor, state: Tensor) raises -> Tensor:
+    def step(self, x: Tensor, state: Tensor) raises TensorError -> Tensor:
         """Advances the state by one input.
 
         Args:
@@ -151,7 +153,7 @@ struct GRU(Copyable, Module, Stateful):
             The next states, `(N, hidden_size)`.
 
         Raises:
-            Error: If the shapes do not fit.
+            TensorError: If the shapes do not fit.
         """
         var n = self.hidden_size
         var a: Tensor
@@ -169,7 +171,7 @@ struct GRU(Copyable, Module, Stateful):
         ).tanh()
         return (1.0 - update) * candidate + update * state
 
-    def __call__(self, x: Tensor, state: Tensor) raises -> Tensor:
+    def __call__(self, x: Tensor, state: Tensor) raises TensorError -> Tensor:
         """Runs a sequence.
 
         PyTorch returns the last state too, and gives states a leading
@@ -183,7 +185,7 @@ struct GRU(Copyable, Module, Stateful):
             The state after each input, `(T, N, hidden_size)`.
 
         Raises:
-            Error: If the shapes do not fit, or `T` is 0.
+            TensorError: If the shapes do not fit, or `T` is 0.
         """
         var h = state
         var out = List[Tensor]()
@@ -200,7 +202,9 @@ struct GRU(Copyable, Module, Stateful):
         """
         return [self.weight_ih, self.weight_hh, self.bias_ih, self.bias_hh]
 
-    def add_state(self, prefix: String, mut state: StateDict) raises:
+    def add_state(
+        self, prefix: String, mut state: StateDict
+    ) raises TensorError:
         """Adds the tensors under the names of PyTorch's layer 0.
 
         Args:
@@ -208,7 +212,7 @@ struct GRU(Copyable, Module, Stateful):
             state: The dictionary to add to.
 
         Raises:
-            Error: If a name is taken.
+            TensorError: If a name is taken.
         """
         state.add(join(prefix, "weight_ih_l0"), self.weight_ih)
         state.add(join(prefix, "weight_hh_l0"), self.weight_hh)
@@ -234,7 +238,7 @@ struct MultiheadAttention(Copyable, Module, Stateful):
     var out_proj: Linear
     """The map from the heads' joined results to the output."""
 
-    def __init__(out self, embed_dim: Int, num_heads: Int) raises:
+    def __init__(out self, embed_dim: Int, num_heads: Int) raises TensorError:
         """Draws the weights as PyTorch does, with biases of 0.
 
         Args:
@@ -242,12 +246,15 @@ struct MultiheadAttention(Copyable, Module, Stateful):
             num_heads: The number of heads.
 
         Raises:
-            Error: If `num_heads` does not divide `embed_dim`.
+            TensorError: If `num_heads` does not divide `embed_dim`.
         """
         if num_heads < 1 or embed_dim % num_heads != 0:
-            raise Error(
-                t"MultiheadAttention: {num_heads} heads do not divide tokens"
-                t" of size {embed_dim}"
+            raise TensorError(
+                .value,
+                (
+                    t"MultiheadAttention: {num_heads} heads do not divide"
+                    t" tokens of size {embed_dim}"
+                ),
             )
         self.num_heads = num_heads
         self.in_proj_weight = Tensor.glorot_uniform([3 * embed_dim, embed_dim])
@@ -256,7 +263,7 @@ struct MultiheadAttention(Copyable, Module, Stateful):
         out_proj.bias = Tensor.zeros(embed_dim).contiguous().realize()
         self.out_proj = out_proj^
 
-    def __call__(self, x: Tensor) raises -> Tensor:
+    def __call__(self, x: Tensor) raises TensorError -> Tensor:
         """Lets every token attend to all tokens of its sequence.
 
         Args:
@@ -266,12 +273,13 @@ struct MultiheadAttention(Copyable, Module, Stateful):
             The results, of the same shape.
 
         Raises:
-            Error: If the shape of `x` does not fit.
+            TensorError: If the shape of `x` does not fit.
         """
         var shape = x.shape()
         if len(shape) != 3:
-            raise Error(
-                t"MultiheadAttention: input {shape}, not (N, L, embed_dim)"
+            raise TensorError(
+                .shape,
+                t"MultiheadAttention: input {shape}, not (N, L, embed_dim)",
             )
         var n = shape[0]
         var length = shape[1]
@@ -297,7 +305,9 @@ struct MultiheadAttention(Copyable, Module, Stateful):
         out.extend(self.out_proj.parameters())
         return out^
 
-    def add_state(self, prefix: String, mut state: StateDict) raises:
+    def add_state(
+        self, prefix: String, mut state: StateDict
+    ) raises TensorError:
         """Adds the tensors under PyTorch's names.
 
         Args:
@@ -305,7 +315,7 @@ struct MultiheadAttention(Copyable, Module, Stateful):
             state: The dictionary to add to.
 
         Raises:
-            Error: If a name is taken.
+            TensorError: If a name is taken.
         """
         state.add(join(prefix, "in_proj_weight"), self.in_proj_weight)
         state.add(join(prefix, "in_proj_bias"), self.in_proj_bias)
@@ -317,7 +327,7 @@ struct MultiheadAttention(Copyable, Module, Stateful):
 
 def trunc_normal(
     shape: List[Int], std: Float64 = 1.0, limit: Float64 = 2.0
-) raises -> Tensor:
+) raises TensorError -> Tensor:
     """Draws normal samples, redrawing those beyond a limit.
 
     As in PyTorch's `trunc_normal_`, the limit is a value, not a number of
@@ -332,11 +342,11 @@ def trunc_normal(
         A realized `float32` tensor.
 
     Raises:
-        Error: If `std` is negative, or `limit` is below `std / 10`, where
+        TensorError: If `std` is negative, or `limit` is below `std / 10`, where
             nearly every sample would be redrawn.
     """
     if std < 0.0 or limit < 0.1 * std or limit <= 0.0:
-        raise Error(t"trunc_normal: std {std} with limit {limit}")
+        raise TensorError(.value, t"trunc_normal: std {std} with limit {limit}")
     var values = (Tensor.randn(shape) * std).tolist()
     var beyond = List[Int]()
     for i in range(len(values)):
@@ -353,7 +363,7 @@ def trunc_normal(
     return Tensor.from_list(values, shape)
 
 
-def init_weights(layer: Linear, std: Float64 = 0.02) raises:
+def init_weights(layer: Linear, std: Float64 = 0.02) raises TensorError:
     """Redraws a layer as eb_jepa's `init_module_weights` does.
 
     The weights become truncated normal samples, and the biases 0.
@@ -363,12 +373,12 @@ def init_weights(layer: Linear, std: Float64 = 0.02) raises:
         std: The standard deviation of the weights (defaults to 0.02).
 
     Raises:
-        Error: If `std` is negative.
+        TensorError: If `std` is negative.
     """
     _init_affine(layer.weight, layer.bias, std)
 
 
-def init_weights(layer: Conv2d, std: Float64 = 0.02) raises:
+def init_weights(layer: Conv2d, std: Float64 = 0.02) raises TensorError:
     """Redraws a convolution as eb_jepa's `init_module_weights` does.
 
     Args:
@@ -376,12 +386,14 @@ def init_weights(layer: Conv2d, std: Float64 = 0.02) raises:
         std: The standard deviation of the weights (defaults to 0.02).
 
     Raises:
-        Error: If `std` is negative.
+        TensorError: If `std` is negative.
     """
     _init_affine(layer.weight, layer.bias, std)
 
 
-def init_weights(layer: ConvTranspose2d, std: Float64 = 0.02) raises:
+def init_weights(
+    layer: ConvTranspose2d, std: Float64 = 0.02
+) raises TensorError:
     """Redraws a transposed convolution as eb_jepa's
     `init_module_weights` does.
 
@@ -390,12 +402,14 @@ def init_weights(layer: ConvTranspose2d, std: Float64 = 0.02) raises:
         std: The standard deviation of the weights (defaults to 0.02).
 
     Raises:
-        Error: If `std` is negative.
+        TensorError: If `std` is negative.
     """
     _init_affine(layer.weight, layer.bias, std)
 
 
-def _init_affine(weight: Tensor, bias: Optional[Tensor], std: Float64) raises:
+def _init_affine(
+    weight: Tensor, bias: Optional[Tensor], std: Float64
+) raises TensorError:
     _ = weight.assign(trunc_normal(weight.shape(), std))
     if case .some(b) = bias:
         # A buffer, not a constant, which the graph would fold away.

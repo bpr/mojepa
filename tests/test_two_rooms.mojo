@@ -5,6 +5,7 @@ from std.math import sqrt
 from std.testing import TestSuite, assert_equal, assert_raises, assert_true
 
 from minigrad import DT, Tensor
+from minigrad.errors import TensorError
 from mojepa import (
     Layout,
     RoomsEnv,
@@ -225,14 +226,14 @@ def test_environment() raises:
 def test_errors() raises:
     var rooms = TwoRooms()
     var random = Random(0)
-    with assert_raises(contains="0 trajectories"):
+    with assert_raises(check=lambda (e: TensorError): e.kind == .value):
         _ = rooms.batch(0, random)
     rooms.sample_steps = 91
-    with assert_raises(contains="91 observations of 91"):
+    with assert_raises(check=lambda (e: TensorError): e.kind == .value):
         _ = rooms.batch(1, random)
-    with assert_raises(contains="no positions"):
+    with assert_raises(check=lambda (e: TensorError): e.kind == .value):
         _ = rooms.render(List[Vec2](), Layout(30, 30))
-    with assert_raises(contains="not (B, 2, T, H, W)"):
+    with assert_raises(check=lambda (e: TensorError): e.kind == .shape):
         _ = normalize_video(Tensor.ones(2, 65, 65))
 
 

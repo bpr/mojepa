@@ -6,6 +6,7 @@ from std.tempfile import TemporaryDirectory
 from std.testing import TestSuite, assert_equal, assert_raises, assert_true
 
 from minigrad import Device, Tensor, graph
+from minigrad.errors import TensorError
 from mojepa.augment import Random
 from mojepa.moving_mnist import (
     FRAME_BYTES,
@@ -197,9 +198,9 @@ def test_settings() raises:
     c.set("model.hpre", "8")
     assert_equal(c.cov_coeff, 1.0)
     assert_equal(c.predictor_hidden, 8)
-    with assert_raises(contains="no setting 'model.width'"):
+    with assert_raises(check=lambda (e: TensorError): e.kind == .value):
         c.set("model.width", "8")
-    with assert_raises(contains="not positive"):
+    with assert_raises(check=lambda (e: TensorError): e.kind == .value):
         c.set("model.steps", "0")
 
 

@@ -7,7 +7,7 @@ stepped after every epoch (`examples/image_jepa/main.py`).
 
 from std.math import cos, pi
 
-from minigrad import DT, Tensor
+from minigrad import DT, Tensor, TensorError
 
 from .optim import Optimizer
 from .state import StateDict, Stateful, join
@@ -47,7 +47,7 @@ struct CosineWithWarmup(Movable, Stateful):
         total_steps: Int,
         warmup_ratio: Float64 = 0.1,
         min_lr: Float64 = 1e-5,
-    ) raises:
+    ) raises TensorError:
         """Takes the optimizer's learning rates as the peaks, and sets the
         first step's.
 
@@ -63,13 +63,16 @@ struct CosineWithWarmup(Movable, Stateful):
                 1e-5).
 
         Raises:
-            Error: If `warmup_ratio` leaves no step for the decay.
+            TensorError: If `warmup_ratio` leaves no step for the decay.
         """
         self.warmup_steps = Int(warmup_ratio * Float64(total_steps))
         if self.warmup_steps < 0 or self.warmup_steps >= total_steps:
-            raise Error(
-                t"CosineWithWarmup: {self.warmup_steps} warmup steps of"
-                t" {total_steps}"
+            raise TensorError(
+                .value,
+                (
+                    t"CosineWithWarmup: {self.warmup_steps} warmup steps of"
+                    t" {total_steps}"
+                ),
             )
         self.base = List[Float64]()
         for g in range(optimizer.num_groups()):
@@ -98,7 +101,7 @@ struct CosineWithWarmup(Movable, Stateful):
         )
         return self.min_lr + 0.5 * (base - self.min_lr) * (1.0 + cos(pi * done))
 
-    def step[O: Optimizer](mut self, mut optimizer: O) raises:
+    def step[O: Optimizer](mut self, mut optimizer: O) raises TensorError:
         """Moves to the next step and sets its learning rates.
 
         Parameters:
@@ -108,14 +111,14 @@ struct CosineWithWarmup(Movable, Stateful):
             optimizer: The optimizer.
 
         Raises:
-            Error: If the step count cannot be read.
+            TensorError: If the step count cannot be read.
         """
         _ = self._step.assign(
             Tensor.from_list([self._step.item() + 1.0], [], DT.int64)
         )
         self.apply(optimizer)
 
-    def apply[O: Optimizer](self, mut optimizer: O) raises:
+    def apply[O: Optimizer](self, mut optimizer: O) raises TensorError:
         """Sets the current learning rates, as after loading a checkpoint.
 
         Parameters:
@@ -125,18 +128,23 @@ struct CosineWithWarmup(Movable, Stateful):
             optimizer: The optimizer.
 
         Raises:
-            Error: If the optimizer has a different number of groups.
+            TensorError: If the optimizer has a different number of groups.
         """
         if optimizer.num_groups() != len(self.base):
-            raise Error(
-                t"CosineWithWarmup: {optimizer.num_groups()} groups, not"
-                t" {len(self.base)}"
+            raise TensorError(
+                .shape,
+                (
+                    t"CosineWithWarmup: {optimizer.num_groups()} groups, not"
+                    t" {len(self.base)}"
+                ),
             )
         var step = Int(self._step.item())
         for g in range(len(self.base)):
             optimizer.set_lr(g, self.lr_at(step, g))
 
-    def add_state(self, prefix: String, mut state: StateDict) raises:
+    def add_state(
+        self, prefix: String, mut state: StateDict
+    ) raises TensorError:
         """Adds the step count.
 
         Args:
@@ -144,7 +152,7 @@ struct CosineWithWarmup(Movable, Stateful):
             state: The dictionary to add to.
 
         Raises:
-            Error: If the name is taken.
+            TensorError: If the name is taken.
         """
         state.add(join(prefix, "step"), self._step)
 
@@ -171,7 +179,7 @@ struct WarmupCosineScheduler(Copyable):
         base_lr: Float64,
         min_lr: Float64 = 0.0,
         warmup_start_lr: Float64 = 3e-5,
-    ) raises:
+    ) raises TensorError:
         """Creates the schedule.
 
         Args:
@@ -183,7 +191,7 @@ struct WarmupCosineScheduler(Copyable):
             warmup_start_lr: The learning rate of epoch 0 (defaults to 3e-5).
 
         Raises:
-            Error: If `warmup_epochs` is 1, or leaves no epoch for the
+            TensorError: If `warmup_epochs` is 1, or leaves no epoch for the
                 decay.
         """
         if (
@@ -191,9 +199,12 @@ struct WarmupCosineScheduler(Copyable):
             or warmup_epochs < 0
             or warmup_epochs >= max_epochs
         ):
-            raise Error(
-                t"WarmupCosineScheduler: {warmup_epochs} warmup epochs of"
-                t" {max_epochs}"
+            raise TensorError(
+                .value,
+                (
+                    t"WarmupCosineScheduler: {warmup_epochs} warmup epochs of"
+                    t" {max_epochs}"
+                ),
             )
         self.warmup_epochs = warmup_epochs
         self.max_epochs = max_epochs

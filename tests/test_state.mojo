@@ -5,6 +5,7 @@ from std.tempfile import TemporaryDirectory
 from std.testing import TestSuite, assert_equal, assert_raises, assert_true
 
 from minigrad import DT, Tensor
+from minigrad.errors import TensorError, TensorErrorKind
 from minigrad.nn import BatchNorm, Conv2d, Linear, Module, collect
 from minigrad.safetensors import safe_load
 from mojepa import StateDict, Stateful, eval_mode, mse_loss, no_grad, rearrange
@@ -20,7 +21,7 @@ struct Net(Module, Stateful):
     var norm: BatchNorm
     var head: Linear
 
-    def __init__(out self) raises:
+    def __init__(out self) raises TensorError:
         self.conv = Conv2d(2, 4, 3, padding=1, bias=False)
         self.norm = BatchNorm(4)
         self.head = Linear(4, 3)
@@ -31,7 +32,9 @@ struct Net(Module, Stateful):
     def parameters(self) -> List[Tensor]:
         return collect(self.conv, self.norm, self.head)
 
-    def add_state(self, prefix: String, mut state: StateDict) raises:
+    def add_state(
+        self, prefix: String, mut state: StateDict
+    ) raises TensorError:
         state.add(join(prefix, "conv"), self.conv)
         state.add(join(prefix, "norm"), self.norm)
         state.add(join(prefix, "head"), self.head)
@@ -44,12 +47,12 @@ struct Run(Movable):
     var opt: AdamW
     var schedule: CosineWithWarmup
 
-    def __init__(out self) raises:
+    def __init__(out self) raises TensorError:
         self.net = Net()
         self.opt = AdamW([ParamGroup(self.net.parameters(), 1e-2, 1e-2)])
         self.schedule = CosineWithWarmup(self.opt, 20)
 
-    def state(self) raises -> StateDict:
+    def state(self) raises TensorError -> StateDict:
         var out = StateDict()
         out.add("net", self.net)
         out.add("opt", self.opt)
@@ -107,7 +110,7 @@ def test_names_are_pytorchs() raises:
         "rnn.bias_hh_l0",
     ]
     assert_equal(state.names, expected)
-    with assert_raises(contains="added twice"):
+    with assert_raises(check=lambda (e: TensorError): e.kind == .value):
         state.add("net", Net())
 
 
@@ -132,7 +135,7 @@ def test_save_round_trip() raises:
             assert_equal(t.tolist(), state.tensors[i].tolist())
         var half = StateDict()
         half.add("h", Tensor.ones(2).cast(DT.bfloat16))
-        with assert_raises(contains="'h' is bfloat16"):
+        with assert_raises(check=lambda (e: TensorError): e.kind == .dtype):
             half.save(path)
         assert_equal(len(safe_load(path)), 5)  # the old file survives
 
@@ -148,18 +151,18 @@ def test_load_changes_all_or_nothing() raises:
         var wrong = StateDict()
         wrong.add("a", vector([0.0, 0.0]))
         wrong.add("b", vector([0.0, 0.0]))
-        with assert_raises(contains="'b' is float32"):
+        with assert_raises(check=lambda (e: TensorError): e.kind == .format):
             wrong.load(path)
         assert_equal(wrong["a"].tolist(), [0.0, 0.0])
 
         var fewer = StateDict()
         fewer.add("a", vector([0.0, 0.0]))
-        with assert_raises(contains="unexpected tensor 'b'"):
+        with assert_raises(check=lambda (e: TensorError): e.kind == .format):
             fewer.load(path)
         var other = StateDict()
         other.add("a", vector([0.0, 0.0]))
         other.add("c", vector([7.0]))
-        with assert_raises(contains="no tensor 'c'"):
+        with assert_raises(check=lambda (e: TensorError): e.kind == .format):
             other.load(path)
         other.load(path, strict=False)
         assert_equal(other["a"].tolist(), [1.0, 2.0])
@@ -206,24 +209,27 @@ def test_rearrange() raises:
 
 def test_rearrange_errors() raises:
     var x = Tensor.ones(4, 6)
-    var bad: List[Tuple[String, String]] = [
-        ("a b", "'->'"),
-        ("a b c -> a b c", "for a tensor of shape"),
-        ("a b -> a", "drops a dimension"),
-        ("a b -> a c", "once on each side"),
-        ("a b -> a a b", "once on each side"),
-        ("a a -> a", "twice"),
-        ("(a b) c -> a b c", "needs the size"),
-        ("1 b -> b", "splits dimension 0"),
-        ("(a b -> a b", "unbalanced"),
-        ("a ... -> a ...", "not supported"),
+    var bad: List[Tuple[String, TensorErrorKind]] = [
+        ("a b", TensorErrorKind.value),
+        ("a b c -> a b c", TensorErrorKind.shape),
+        ("a b -> a", TensorErrorKind.value),
+        ("a b -> a c", TensorErrorKind.value),
+        ("a b -> a a b", TensorErrorKind.value),
+        ("a a -> a", TensorErrorKind.value),
+        ("(a b) c -> a b c", TensorErrorKind.value),
+        ("1 b -> b", TensorErrorKind.shape),
+        ("(a b -> a b", TensorErrorKind.value),
+        ("a ... -> a ...", TensorErrorKind.value),
     ]
     for case_ in bad:
-        with assert_raises(contains=case_[1]):
+        var kind = case_[1]
+        with assert_raises(
+            check=lambda (e: TensorError) {imm kind}: e.kind == kind
+        ):
             _ = rearrange(x, case_[0])
-    with assert_raises(contains="splits dimension 0"):
+    with assert_raises(check=lambda (e: TensorError): e.kind == .shape):
         _ = rearrange(x, "(a b) c -> a b c", {"a": 3})
-    with assert_raises(contains="no 'z'"):
+    with assert_raises(check=lambda (e: TensorError): e.kind == .value):
         _ = rearrange(x, "a b -> b a", {"z": 3})
 
 

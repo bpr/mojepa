@@ -4,6 +4,7 @@ narrow, to keep the fixtures small."""
 from std.testing import TestSuite, assert_equal, assert_raises, assert_true
 
 from minigrad import Tensor
+from minigrad.errors import TensorError
 from mojepa import ActionJEPA, ActionLoss, PositionHead, StateDict, eval_mode
 from fixtures import Case, check_state, near, prepare
 
@@ -123,9 +124,9 @@ def test_full_size() raises:
 def test_errors() raises:
     var m = _narrow(project=False)
     var x = Tensor.ones(1, 2, 3, 11, 11)
-    with assert_raises(contains="3 steps in 3 observations"):
+    with assert_raises(check=lambda (e: TensorError): e.kind == .index):
         _ = m.loss(x, Tensor.ones(1, 2, 3), 3, ActionLoss())
-    with assert_raises(contains="no stacks"):
+    with assert_raises(check=lambda (e: TensorError): e.kind == .value):
         _ = ActionJEPA(channels=List[Int]())
 
 

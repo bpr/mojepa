@@ -22,10 +22,10 @@ from std.os.path import exists
 from std.time import perf_counter_ns
 from std.utils.numerics import isfinite
 
-from minigrad import DT, Device, Tensor
+from minigrad import DT, Device, Tensor, TensorError
 
 from .functional import binary_cross_entropy, mse_loss
-from .image_training import _fixed, _positive
+from .image_training import _fixed, _integer, _number, _positive
 from .losses import VCLoss
 from .metrics import average_precision
 from .modes import eval_mode
@@ -89,7 +89,7 @@ struct VideoConfig(Copyable):
         self.device = Device.CPU
         self.out_dir = "runs/video_jepa"
 
-    def set(mut self, key: String, value: String) raises:
+    def set(mut self, key: String, value: String) raises TensorError:
         """Changes a setting by its name in eb_jepa's configuration.
 
         Args:
@@ -97,11 +97,11 @@ struct VideoConfig(Copyable):
             value: The value, as text.
 
         Raises:
-            Error: If there is no such setting, or the value does not fit.
+            TensorError: If there is no such setting, or the value does not fit.
         """
         match key:
             case "meta.seed":
-                self.seed = atol(value)
+                self.seed = _integer(key, value)
             case "data.batch_size":
                 self.batch_size = _positive(key, value)
             case "model.henc":
@@ -113,25 +113,25 @@ struct VideoConfig(Copyable):
             case "model.steps":
                 self.steps = _positive(key, value)
             case "loss.std_coeff":
-                self.std_coeff = atof(value)
+                self.std_coeff = _number(key, value)
             case "loss.cov_coeff":
-                self.cov_coeff = atof(value)
+                self.cov_coeff = _number(key, value)
             case "optim.epochs":
                 self.epochs = _positive(key, value)
             case "optim.lr":
-                self.lr = atof(value)
+                self.lr = _number(key, value)
             case "logging.log_every":
                 self.log_every = _positive(key, value)
             case "logging.save_every":
-                self.save_every = atol(value)
+                self.save_every = _integer(key, value)
             case "logging.progress_every":
-                self.progress_every = atol(value)
+                self.progress_every = _integer(key, value)
             case "meta.device":
                 self.device = Device.named(value)
             case "meta.out_dir":
                 self.out_dir = value
             case _:
-                raise Error(t"no setting '{key}'")
+                raise TensorError(.value, t"no setting '{key}'")
 
 
 @fieldwise_init
@@ -195,7 +195,7 @@ struct VideoTrainer(Movable):
     var _epoch: Tensor
     """The number of epochs finished: an `int64` scalar, to be saved."""
 
-    def __init__(out self, config: VideoConfig) raises:
+    def __init__(out self, config: VideoConfig) raises TensorError:
         """Draws the initial weights.
 
         This seeds minigrad's global generator.
@@ -204,7 +204,7 @@ struct VideoTrainer(Movable):
             config: The settings.
 
         Raises:
-            Error: If a layer cannot be allocated.
+            TensorError: If a layer cannot be allocated.
         """
         Tensor.manual_seed(config.seed)
         self.config = config.copy()
@@ -232,18 +232,20 @@ struct VideoTrainer(Movable):
         )
         self._epoch = Tensor.from_list([0.0], [], DT.int64)
 
-    def epoch(self) raises -> Int:
+    def epoch(self) raises TensorError -> Int:
         """Counts the epochs finished.
 
         Returns:
             Their number, which is the index of the next one.
 
         Raises:
-            Error: If the count cannot be read.
+            TensorError: If the count cannot be read.
         """
         return Int(self._epoch.item())
 
-    def train_epoch(mut self, data: MovingMnist) raises -> VideoMetrics:
+    def train_epoch(
+        mut self, data: MovingMnist
+    ) raises TensorError -> VideoMetrics:
         """Trains on every clip once, in random order.
 
         As in eb_jepa, the last batch may be smaller than the others.
@@ -255,7 +257,7 @@ struct VideoTrainer(Movable):
             The averages over the epoch's steps.
 
         Raises:
-            Error: If there are no clips, or the loss is no longer finite.
+            TensorError: If there are no clips, or the loss is no longer finite.
         """
         var epoch = self.epoch()
         var batches = _batches(
@@ -263,7 +265,7 @@ struct VideoTrainer(Movable):
         )
         var steps = len(batches)
         if steps == 0:
-            raise Error("VideoTrainer: no clips to train on")
+            raise TensorError(.value, "VideoTrainer: no clips to train on")
         var sums = List[Float64](length=6, fill=0.0)
         var start = perf_counter_ns()
         var batch = data.batch(batches[0])
@@ -283,8 +285,9 @@ struct VideoTrainer(Movable):
                 raise e^
             if not isfinite(values[0]):
                 Tensor.train(before)
-                raise Error(
-                    t"epoch {epoch}, step {step}: the loss is {values[0]}"
+                raise TensorError(
+                    .numeric,
+                    t"epoch {epoch}, step {step}: the loss is {values[0]}",
                 )
             for i in range(len(values)):
                 sums[i] += values[i]
@@ -314,7 +317,7 @@ struct VideoTrainer(Movable):
             detection=sums[5] / n,
         )
 
-    def _step(mut self, batch: VideoBatch) raises -> List[Tensor]:
+    def _step(mut self, batch: VideoBatch) raises TensorError -> List[Tensor]:
         """Trains on one batch. Returns the fields of `VideoMetrics`, which
         a GPU may still be computing."""
         var video = batch.video.to(self.config.device)
@@ -343,7 +346,7 @@ struct VideoTrainer(Movable):
         self.optimizer.step(read)
         return read^
 
-    def evaluate(self, data: MovingMnist) raises -> VideoEvaluation:
+    def evaluate(self, data: MovingMnist) raises TensorError -> VideoEvaluation:
         """Predicts clips to their end from their first two frames, and
         looks for the digits in the predictions.
 
@@ -354,14 +357,14 @@ struct VideoTrainer(Movable):
             The averages over the batches.
 
         Raises:
-            Error: If there are no clips, or they have fewer than 4
+            TensorError: If there are no clips, or they have fewer than 4
                 frames.
         """
         # eb_jepa does not score the last step, which has one frame left.
         var steps = data.frames() - CONTEXT - 1
         if len(data) == 0 or steps < 1:
-            raise Error(
-                t"evaluate: {len(data)} clips of {data.frames()} frames"
+            raise TensorError(
+                .value, t"evaluate: {len(data)} clips of {data.frames()} frames"
             )
         var sums = List[Float64](length=2 + steps, fill=0.0)
         var batches = _batches(
@@ -401,7 +404,7 @@ struct VideoTrainer(Movable):
             precisions=[sums[2 + s] / n for s in range(steps)],
         )
 
-    def state(self) raises -> StateDict:
+    def state(self) raises TensorError -> StateDict:
         """Collects all that changes during a run.
 
         Returns:
@@ -409,7 +412,7 @@ struct VideoTrainer(Movable):
             `optimizer`, and `epoch`.
 
         Raises:
-            Error: If two tensors have the same name.
+            TensorError: If two tensors have the same name.
         """
         var out = StateDict()
         out.add("model", self.model)
@@ -419,18 +422,18 @@ struct VideoTrainer(Movable):
         out.add("epoch", self._epoch)
         return out^
 
-    def save(self, path: String) raises:
+    def save(self, path: String) raises TensorError:
         """Writes a checkpoint.
 
         Args:
             path: The file, replaced if it exists.
 
         Raises:
-            Error: If it cannot be written.
+            TensorError: If it cannot be written.
         """
         self.state().save(path)
 
-    def resume(self, path: String) raises:
+    def resume(self, path: String) raises TensorError:
         """Continues from a checkpoint.
 
         With the same settings, training goes on exactly as if it had not
@@ -440,11 +443,13 @@ struct VideoTrainer(Movable):
             path: A file that `save()` wrote.
 
         Raises:
-            Error: If it cannot be read, or is of another model.
+            TensorError: If it cannot be read, or is of another model.
         """
         self.state().load(path)
 
-    def run(mut self, train: MovingMnist, validation: MovingMnist) raises:
+    def run(
+        mut self, train: MovingMnist, validation: MovingMnist
+    ) raises TensorError:
         """Trains for the remaining epochs, saving after each and
         evaluating as often as the settings say.
 
@@ -453,7 +458,7 @@ struct VideoTrainer(Movable):
             validation: The clips to evaluate on.
 
         Raises:
-            Error: If training fails or a file cannot be written.
+            TensorError: If training fails or a file cannot be written.
         """
         var dir = self.config.out_dir
         var logging = dir.byte_length() > 0
@@ -511,7 +516,7 @@ def _log(
     m: VideoMetrics,
     e: VideoEvaluation,
     seconds: Float64,
-) raises:
+) raises TensorError:
     """Appends a line to the table at `path`."""
     var line = String()
     if not exists(path):

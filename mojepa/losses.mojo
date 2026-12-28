@@ -14,23 +14,27 @@ They compute what `eb_jepa/losses.py` computes. Embeddings are `(N, D)`:
 
 from std.math import exp
 
-from minigrad import DT, Tensor, graph
+from minigrad import DT, Tensor, TensorError, graph
 
 from .functional import mse_loss
 from .state import StateDict, Stateful, join
 
 
-def _check_embeddings(what: StaticString, x: Tensor) raises:
+def _check_embeddings(what: StaticString, x: Tensor) raises TensorError:
     """Raises unless `x` is a matrix of at least two samples."""
     var s = x.shape()
     if len(s) != 2 or s[0] < 2:
-        raise Error(t"{what}: embeddings of shape {s}, not (2 or more, D)")
+        raise TensorError(
+            .shape, t"{what}: embeddings of shape {s}, not (2 or more, D)"
+        )
 
 
 # ---- VICReg
 
 
-def hinge_std_loss(x: Tensor, margin: Float64 = 1.0) raises -> Tensor:
+def hinge_std_loss(
+    x: Tensor, margin: Float64 = 1.0
+) raises TensorError -> Tensor:
     """Penalizes features whose standard deviation is below a margin.
 
     This is the mean over features of `max(0, margin - std)`, where `std`
@@ -45,14 +49,14 @@ def hinge_std_loss(x: Tensor, margin: Float64 = 1.0) raises -> Tensor:
         A scalar.
 
     Raises:
-        Error: If `x` is not a matrix of at least 2 rows.
+        TensorError: If `x` is not a matrix of at least 2 rows.
     """
     _check_embeddings("hinge_std_loss", x)
     var std = (x.`var`(0) + 1e-4).sqrt()
     return (margin - std).relu().mean()
 
 
-def covariance_loss(x: Tensor) raises -> Tensor:
+def covariance_loss(x: Tensor) raises TensorError -> Tensor:
     """Penalizes correlation between features.
 
     This is the mean square of the covariance matrix's entries off the
@@ -65,13 +69,15 @@ def covariance_loss(x: Tensor) raises -> Tensor:
         A scalar.
 
     Raises:
-        Error: If `x` is not a matrix of at least 2 rows and 2 columns.
+        TensorError: If `x` is not a matrix of at least 2 rows and 2 columns.
     """
     _check_embeddings("covariance_loss", x)
     var n = x.shape()[0]
     var d = x.shape()[1]
     if d < 2:
-        raise Error("covariance_loss: one feature has no covariances")
+        raise TensorError(
+            .shape, "covariance_loss: one feature has no covariances"
+        )
     var centered = x - x.mean(0, keepdim=True)
     var cov = centered.transpose().dot(centered) * (1.0 / Float64(n - 1))
     # Masked, not computed as the whole sum minus the diagonal's, which
@@ -125,7 +131,9 @@ struct VICRegLoss(Copyable):
         self.std_coeff = std_coeff
         self.cov_coeff = cov_coeff
 
-    def __call__(self, z1: Tensor, z2: Tensor) raises -> VICRegTerms:
+    def __call__(
+        self, z1: Tensor, z2: Tensor
+    ) raises TensorError -> VICRegTerms:
         """Computes the loss.
 
         Args:
@@ -136,7 +144,7 @@ struct VICRegLoss(Copyable):
             The loss and its terms.
 
         Raises:
-            Error: If the shapes differ, or `N` or `D` is less than 2.
+            TensorError: If the shapes differ, or `N` or `D` is less than 2.
         """
         var invariance = mse_loss(z1, z2)
         var variance = hinge_std_loss(z1) + hinge_std_loss(z2)
@@ -169,7 +177,7 @@ struct VCLoss(Copyable):
     var cov_coeff: Float64
     """The weight of the covariance term."""
 
-    def __call__(self, z: Tensor) raises -> VCTerms:
+    def __call__(self, z: Tensor) raises TensorError -> VCTerms:
         """Computes the loss.
 
         Args:
@@ -179,7 +187,7 @@ struct VCLoss(Copyable):
             The loss and its terms.
 
         Raises:
-            Error: If `N` or `D` is less than 2.
+            TensorError: If `N` or `D` is less than 2.
         """
         var variance = hinge_std_loss(z)
         var covariance = covariance_loss(z)
@@ -195,7 +203,7 @@ def epps_pulley(
     t_min: Float64 = -3.0,
     t_max: Float64 = 3.0,
     points: Int = 10,
-) raises -> Tensor:
+) raises TensorError -> Tensor:
     """Measures how far samples are from a standard normal distribution.
 
     The Epps-Pulley statistic compares characteristic functions: the mean
@@ -214,11 +222,13 @@ def epps_pulley(
         The statistic of each variable, `(M)`. It is 0 for a perfect match.
 
     Raises:
-        Error: If `x` is not a matrix, or `points` is less than 2.
+        TensorError: If `x` is not a matrix, or `points` is less than 2.
     """
     var s = x.shape()
     if len(s) != 2 or points < 2:
-        raise Error(t"epps_pulley: samples of shape {s} at {points} points")
+        raise TensorError(
+            .shape, t"epps_pulley: samples of shape {s} at {points} points"
+        )
     var step = (t_max - t_min) / Float64(points - 1)
     var ts = List[Float64](capacity=points)
     var normal = List[Float64](capacity=points)
@@ -274,7 +284,9 @@ struct BCS(Copyable, Stateful):
     var _step: Tensor
     """The number of calls made: an `int64` scalar, to be saved."""
 
-    def __init__(out self, slices: Int = 256, lmbd: Float64 = 10.0) raises:
+    def __init__(
+        out self, slices: Int = 256, lmbd: Float64 = 10.0
+    ) raises TensorError:
         """Creates the loss.
 
         Args:
@@ -282,15 +294,17 @@ struct BCS(Copyable, Stateful):
             lmbd: The weight of the normality term (defaults to 10.0).
 
         Raises:
-            Error: If `slices` is not positive.
+            TensorError: If `slices` is not positive.
         """
         if slices < 1:
-            raise Error(t"BCS: {slices} slices")
+            raise TensorError(.value, t"BCS: {slices} slices")
         self.slices = slices
         self.lmbd = lmbd
         self._step = Tensor.from_list([0.0], [], DT.int64)
 
-    def __call__(mut self, z1: Tensor, z2: Tensor) raises -> BCSTerms:
+    def __call__(
+        mut self, z1: Tensor, z2: Tensor
+    ) raises TensorError -> BCSTerms:
         """Computes the loss along the next directions.
 
         Args:
@@ -301,10 +315,12 @@ struct BCS(Copyable, Stateful):
             The loss and its terms.
 
         Raises:
-            Error: If `z1` and `z2` are not matrices of the same shape.
+            TensorError: If `z1` and `z2` are not matrices of the same shape.
         """
         if z1.ndim() != 2:
-            raise Error(t"BCS: embeddings of shape {z1.shape()}, not (N, D)")
+            raise TensorError(
+                .shape, t"BCS: embeddings of shape {z1.shape()}, not (N, D)"
+            )
         var step = self._step.item()
         var directions = random_directions(
             z1.shape()[1], self.slices, seed=Int(step)
@@ -315,7 +331,7 @@ struct BCS(Copyable, Stateful):
 
     def along(
         self, z1: Tensor, z2: Tensor, directions: Tensor
-    ) raises -> BCSTerms:
+    ) raises TensorError -> BCSTerms:
         """Computes the loss along given directions.
 
         Args:
@@ -327,7 +343,7 @@ struct BCS(Copyable, Stateful):
             The loss and its terms.
 
         Raises:
-            Error: If the shapes do not fit.
+            TensorError: If the shapes do not fit.
         """
         var invariance = mse_loss(z1, z2)
         var bcs = (
@@ -336,7 +352,9 @@ struct BCS(Copyable, Stateful):
         ) * 0.5
         return BCSTerms(invariance + bcs * self.lmbd, bcs, invariance)
 
-    def add_state(self, prefix: String, mut state: StateDict) raises:
+    def add_state(
+        self, prefix: String, mut state: StateDict
+    ) raises TensorError:
         """Adds the number of calls made.
 
         Args:
@@ -344,12 +362,14 @@ struct BCS(Copyable, Stateful):
             state: The dictionary to add to.
 
         Raises:
-            Error: If the name is taken.
+            TensorError: If the name is taken.
         """
         state.add(join(prefix, "step"), self._step)
 
 
-def random_directions(d: Int, count: Int, *, seed: Int) raises -> Tensor:
+def random_directions(
+    d: Int, count: Int, *, seed: Int
+) raises TensorError -> Tensor:
     """Draws unit vectors uniformly.
 
     The generator behind `Tensor.rand` and the others is left as it was.
@@ -363,7 +383,7 @@ def random_directions(d: Int, count: Int, *, seed: Int) raises -> Tensor:
         A realized `(d, count)` tensor whose columns are the vectors.
 
     Raises:
-        Error: If the vectors cannot be computed.
+        TensorError: If the vectors cannot be computed.
     """
     var before = graph()[].rng_state
     Tensor.manual_seed(seed)

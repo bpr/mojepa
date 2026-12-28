@@ -21,12 +21,12 @@ from std.os.path import exists
 from std.time import perf_counter_ns
 from std.utils.numerics import isfinite
 
-from minigrad import DT, Device, Tensor, autocast
+from minigrad import DT, Device, Tensor, TensorError, autocast
 
 from .ac_video_jepa import ActionJEPA, ActionLoss, ActionTerms, PositionHead
 from .augment import Random
 from .functional import mse_loss
-from .image_training import _fixed, _flag, _positive
+from .image_training import _fixed, _flag, _integer, _number, _positive
 from .optim import AdamW, ParamGroup, clip_grad_norm
 from .planning import (
     PlannerConfig,
@@ -122,7 +122,7 @@ struct ActionConfig(Copyable):
         self.device = Device.CPU
         self.out_dir = "runs/ac_video_jepa"
 
-    def set(mut self, key: String, value: String) raises:
+    def set(mut self, key: String, value: String) raises TensorError:
         """Changes a setting by its name in eb_jepa's configuration.
 
         Args:
@@ -130,11 +130,11 @@ struct ActionConfig(Copyable):
             value: The value, as text.
 
         Raises:
-            Error: If there is no such setting, or the value does not fit.
+            TensorError: If there is no such setting, or the value does not fit.
         """
         match key:
             case "meta.seed":
-                self.seed = atol(value)
+                self.seed = _integer(key, value)
             case "data.batch_size":
                 self.batch_size = _positive(key, value)
             case "data.size":
@@ -144,7 +144,7 @@ struct ActionConfig(Copyable):
             case "data.n_steps":
                 self.rooms.walk_steps = _positive(key, value)
             case "data.cross_wall_rate":
-                self.rooms.cross_wall_rate = atof(value)
+                self.rooms.cross_wall_rate = _number(key, value)
             case "data.fix_wall":
                 # eb_jepa's fix_wall_location and fix_door_location.
                 self.rooms.fixed = None
@@ -159,13 +159,13 @@ struct ActionConfig(Copyable):
             case "model.nsteps":
                 self.steps = _positive(key, value)
             case "model.regularizer.std_coeff":
-                self.weights.std_coeff = atof(value)
+                self.weights.std_coeff = _number(key, value)
             case "model.regularizer.cov_coeff":
-                self.weights.cov_coeff = atof(value)
+                self.weights.cov_coeff = _number(key, value)
             case "model.regularizer.sim_coeff_t":
-                self.weights.sim_coeff = atof(value)
+                self.weights.sim_coeff = _number(key, value)
             case "model.regularizer.idm_coeff":
-                self.weights.idm_coeff = atof(value)
+                self.weights.idm_coeff = _number(key, value)
             case "model.regularizer.first_t_only":
                 self.weights.first_only = _flag(key, value)
             case "model.regularizer.use_proj":
@@ -173,15 +173,15 @@ struct ActionConfig(Copyable):
             case "optim.epochs":
                 self.epochs = _positive(key, value)
             case "optim.lr":
-                self.lr = atof(value)
+                self.lr = _number(key, value)
             case "optim.weight_decay":
-                self.weight_decay = atof(value)
+                self.weight_decay = _number(key, value)
             case "optim.grad_clip_enc":
-                self.clip_encoder = atof(value)
+                self.clip_encoder = _number(key, value)
             case "optim.grad_clip_pred":
-                self.clip_predictor = atof(value)
+                self.clip_predictor = _number(key, value)
             case "meta.plan_every":
-                self.plan_every = atol(value)
+                self.plan_every = _integer(key, value)
             case "meta.num_eval_episodes":
                 self.episodes = _positive(key, value)
             case "env.n_allowed_steps":
@@ -198,23 +198,26 @@ struct ActionConfig(Copyable):
             case "planner.num_elites":
                 self.planner.elites = _positive(key, value)
             case "logging.log_every":
-                self.progress_every = atol(value)
+                self.progress_every = _integer(key, value)
             case "logging.save_every_n_epochs":
-                self.save_every = atol(value)
+                self.save_every = _integer(key, value)
             case "training.use_amp":
                 self.use_amp = _flag(key, value)
             case "training.dtype":
                 if value != "bfloat16":
-                    raise Error(
-                        t"{key}={value}: only bfloat16 (float16 would need the"
-                        t" loss scaled)"
+                    raise TensorError(
+                        .value,
+                        (
+                            t"{key}={value}: only bfloat16 (float16 would need"
+                            t" the loss scaled)"
+                        ),
                     )
             case "meta.device":
                 self.device = Device.named(value)
             case "meta.out_dir":
                 self.out_dir = value
             case _:
-                raise Error(t"no setting '{key}'")
+                raise TensorError(.value, t"no setting '{key}'")
 
 
 @fieldwise_init
@@ -258,7 +261,7 @@ struct ActionTrainer(Movable):
     var _epoch: Tensor
     """The number of epochs finished: an `int64` scalar, to be saved."""
 
-    def __init__(out self, config: ActionConfig) raises:
+    def __init__(out self, config: ActionConfig) raises TensorError:
         """Draws the initial weights.
 
         This seeds minigrad's global generator.
@@ -267,14 +270,17 @@ struct ActionTrainer(Movable):
             config: The settings.
 
         Raises:
-            Error: If an epoch is smaller than a batch, or a layer cannot
+            TensorError: If an epoch is smaller than a batch, or a layer cannot
                 be allocated.
         """
         var total = config.epochs * (config.epoch_size // config.batch_size)
         if total == 0:
-            raise Error(
-                t"ActionTrainer: batches of {config.batch_size} from"
-                t" {config.epoch_size} trajectories"
+            raise TensorError(
+                .value,
+                (
+                    t"ActionTrainer: batches of {config.batch_size} from"
+                    t" {config.epoch_size} trajectories"
+                ),
             )
         Tensor.manual_seed(config.seed)
         self.config = config.copy()
@@ -304,25 +310,25 @@ struct ActionTrainer(Movable):
         self.head_schedule = CosineWithWarmup(self.head_optimizer, total)
         self._epoch = Tensor.from_list([0.0], [], DT.int64)
 
-    def epoch(self) raises -> Int:
+    def epoch(self) raises TensorError -> Int:
         """Counts the epochs finished.
 
         Returns:
             Their number, which is the index of the next one.
 
         Raises:
-            Error: If the count cannot be read.
+            TensorError: If the count cannot be read.
         """
         return Int(self._epoch.item())
 
-    def train_epoch(mut self) raises -> ActionMetrics:
+    def train_epoch(mut self) raises TensorError -> ActionMetrics:
         """Trains on new trajectories for an epoch.
 
         Returns:
             The averages over the epoch's steps.
 
         Raises:
-            Error: If the loss is no longer finite.
+            TensorError: If the loss is no longer finite.
         """
         var epoch = self.epoch()
         var steps = self.config.epoch_size // self.config.batch_size
@@ -339,8 +345,9 @@ struct ActionTrainer(Movable):
                 raise e^
             if not isfinite(values[0]):
                 Tensor.train(before)
-                raise Error(
-                    t"epoch {epoch}, step {step}: the loss is {values[0]}"
+                raise TensorError(
+                    .numeric,
+                    t"epoch {epoch}, step {step}: the loss is {values[0]}",
                 )
             for i in range(len(values)):
                 sums[i] += values[i]
@@ -372,7 +379,7 @@ struct ActionTrainer(Movable):
             position=sums[6] / n,
         )
 
-    def _step(mut self, var random: Random) raises -> List[Float64]:
+    def _step(mut self, var random: Random) raises TensorError -> List[Float64]:
         """Trains on one batch, which `random` determines. Returns the
         fields of `ActionMetrics`."""
         ref c = self.config
@@ -422,7 +429,7 @@ struct ActionTrainer(Movable):
         values.append(position.item())
         return values^
 
-    def evaluate_unroll(self) raises -> UnrollEvaluation:
+    def evaluate_unroll(self) raises TensorError -> UnrollEvaluation:
         """Measures how far predictions drift, always on the same
         trajectories.
 
@@ -430,18 +437,18 @@ struct ActionTrainer(Movable):
             The errors.
 
         Raises:
-            Error: If they cannot be computed.
+            TensorError: If they cannot be computed.
         """
         return evaluate_unroll(self.model, self.head, self.config.rooms)
 
-    def evaluate_planning(self) raises -> PlanningEvaluation:
+    def evaluate_planning(self) raises TensorError -> PlanningEvaluation:
         """Has the model plan, always in the same episodes.
 
         Returns:
             How the episodes ended.
 
         Raises:
-            Error: If the settings of the planner make no sense.
+            TensorError: If the settings of the planner make no sense.
         """
         return evaluate_planning(
             self.model,
@@ -451,7 +458,7 @@ struct ActionTrainer(Movable):
             steps=self.config.episode_steps,
         )
 
-    def state(self) raises -> StateDict:
+    def state(self) raises TensorError -> StateDict:
         """Collects all that changes during a run.
 
         Returns:
@@ -459,7 +466,7 @@ struct ActionTrainer(Movable):
             schedules, and `epoch`.
 
         Raises:
-            Error: If two tensors have the same name.
+            TensorError: If two tensors have the same name.
         """
         var out = StateDict()
         out.add("model", self.model)
@@ -471,18 +478,18 @@ struct ActionTrainer(Movable):
         out.add("epoch", self._epoch)
         return out^
 
-    def save(self, path: String) raises:
+    def save(self, path: String) raises TensorError:
         """Writes a checkpoint.
 
         Args:
             path: The file, replaced if it exists.
 
         Raises:
-            Error: If it cannot be written.
+            TensorError: If it cannot be written.
         """
         self.state().save(path)
 
-    def resume(mut self, path: String) raises:
+    def resume(mut self, path: String) raises TensorError:
         """Continues from a checkpoint.
 
         With the same settings, training goes on exactly as if it had not
@@ -492,18 +499,18 @@ struct ActionTrainer(Movable):
             path: A file that `save()` wrote.
 
         Raises:
-            Error: If it cannot be read, or is of another model.
+            TensorError: If it cannot be read, or is of another model.
         """
         self.state().load(path)
         self.schedule.apply(self.optimizer)
         self.head_schedule.apply(self.head_optimizer)
 
-    def run(mut self) raises:
+    def run(mut self) raises TensorError:
         """Trains for the remaining epochs, evaluating and saving after
         each as often as the settings say.
 
         Raises:
-            Error: If training fails or a file cannot be written.
+            TensorError: If training fails or a file cannot be written.
         """
         var dir = self.config.out_dir
         var logging = dir.byte_length() > 0
@@ -589,7 +596,7 @@ def _log(
     unroll: UnrollEvaluation,
     planning: Optional[PlanningEvaluation],
     seconds: Float64,
-) raises:
+) raises TensorError:
     """Appends a line to the table at `path`."""
     var line = String()
     if not exists(path):

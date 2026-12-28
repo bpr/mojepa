@@ -3,6 +3,7 @@
 from std.testing import TestSuite, assert_equal, assert_raises, assert_true
 
 from minigrad import DT, Tensor, autocast
+from minigrad.errors import TensorError
 from mojepa import (
     adaptive_avg_pool2d,
     binary_cross_entropy,
@@ -63,7 +64,7 @@ def test_mse_loss() raises:
     c.backward(mse_loss(a, b))
     c.close(a.grad(), "d_a")
     c.close(b.grad(), "d_b")
-    with assert_raises(contains="mse_loss of shapes"):
+    with assert_raises(check=lambda (e: TensorError): e.kind == .shape):
         _ = mse_loss(Tensor.ones(3, 1), Tensor.ones(3))
 
 
@@ -90,7 +91,7 @@ def test_max_pool_padding_never_wins() raises:
     var x = c.input("x")
     c.backward(max_pool2d(x, 3, 2, 1))
     c.close(x.grad(), "d_x")
-    with assert_raises(contains="padding 2 for a window of 3"):
+    with assert_raises(check=lambda (e: TensorError): e.kind == .value):
         _ = max_pool2d(x, 3, 2, 2)
 
 

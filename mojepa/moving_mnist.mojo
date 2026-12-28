@@ -9,7 +9,7 @@ the same ones, which NumPy's generator chose.
 
 from std.memory import ArcPointer
 
-from minigrad import DT, Tensor
+from minigrad import DT, Tensor, TensorError
 from minigrad.runtime.pool import run_parallel
 
 from .augment import Random
@@ -48,7 +48,7 @@ struct Videos(Movable):
 
     def __init__(
         out self, var pixels: List[UInt8], frames: Int, count: Int
-    ) raises:
+    ) raises TensorError:
         """Wraps pixels from elsewhere.
 
         Args:
@@ -57,19 +57,22 @@ struct Videos(Movable):
             count: The number of videos.
 
         Raises:
-            Error: If the lengths do not fit, or `frames` is odd.
+            TensorError: If the lengths do not fit, or `frames` is odd.
         """
         if len(pixels) != frames * count * FRAME_BYTES or frames % 2 != 0:
-            raise Error(
-                t"Videos: {len(pixels)} pixels for {count} videos of"
-                t" {frames} frames"
+            raise TensorError(
+                .shape,
+                (
+                    t"Videos: {len(pixels)} pixels for {count} videos of"
+                    t" {frames} frames"
+                ),
             )
         self.pixels = pixels^
         self.frames = frames
         self.count = count
 
     @staticmethod
-    def load(path: String) raises -> Self:
+    def load(path: String) raises TensorError -> Self:
         """Reads the dataset's file.
 
         Args:
@@ -80,51 +83,59 @@ struct Videos(Movable):
             The videos.
 
         Raises:
-            Error: If the file cannot be read, or is not a version 1 `.npy`
-                file of 64 x 64 frames of bytes, as large as its header
+            TensorError: If the file cannot be read, or is not a version 1
+                `.npy` file of 64 x 64 frames of bytes, as large as its header
                 says.
         """
         try:
-            with open(path, "r") as f:
-                # "\x93NUMPY", the version (1.0), and the length of a
-                # Python dictionary that describes the array.
-                var start = f.read_bytes(10)
-                if (
-                    len(start) != 10
-                    or start[0] != 0x93
-                    or start[1] != 0x4E
-                    or start[6] != 1
-                ):
-                    raise Error("not a version 1 .npy file")
-                var length = Int(start[8]) + 256 * Int(start[9])
-                var header = f.read(length)
-                if (
-                    "'descr': '|u1'" not in header
-                    or "'fortran_order': False" not in header
-                ):
-                    raise Error(t"not bytes in C order: {header}")
-                var shape = _shape(header)
-                if (
-                    len(shape) != 4
-                    or shape[2] != FRAME_SIDE
-                    or shape[3] != FRAME_SIDE
-                ):
-                    raise Error(t"not 64 x 64 videos: {header}")
-                var size = shape[0] * shape[1] * FRAME_BYTES
-                # One buffer, filled in place: the file is 800 MB.
-                var pixels = List[UInt8](length=size, fill=0)
-                var got = 0
-                while got < size:
-                    var n = f.read(Span(pixels)[got:])
-                    if n == 0:
-                        raise Error(t"{got} pixels, not {size}")
-                    got += n
-                return Self(pixels^, shape[0], shape[1])
+            return Self._load(path)
         except e:
-            raise Error(
-                t"cannot read {path} (tools/get_moving_mnist.sh downloads"
-                t" it): {e}"
+            raise TensorError(
+                e.kind,
+                (
+                    t"cannot read {path} (tools/get_moving_mnist.sh downloads"
+                    t" it): {e}"
+                ),
             )
+
+    @staticmethod
+    def _load(path: String) raises TensorError -> Self:
+        """`load`, without the path in its errors."""
+        with open(path, "r") as f:
+            # "\x93NUMPY", the version (1.0), and the length of a
+            # Python dictionary that describes the array.
+            var start = f.read_bytes(10)
+            if (
+                len(start) != 10
+                or start[0] != 0x93
+                or start[1] != 0x4E
+                or start[6] != 1
+            ):
+                raise TensorError(.format, "not a version 1 .npy file")
+            var length = Int(start[8]) + 256 * Int(start[9])
+            var header = f.read(length)
+            if (
+                "'descr': '|u1'" not in header
+                or "'fortran_order': False" not in header
+            ):
+                raise TensorError(.format, t"not bytes in C order: {header}")
+            var shape = _shape(header)
+            if (
+                len(shape) != 4
+                or shape[2] != FRAME_SIDE
+                or shape[3] != FRAME_SIDE
+            ):
+                raise TensorError(.format, t"not 64 x 64 videos: {header}")
+            var size = shape[0] * shape[1] * FRAME_BYTES
+            # One buffer, filled in place: the file is 800 MB.
+            var pixels = List[UInt8](length=size, fill=0)
+            var got = 0
+            while got < size:
+                var n = f.read(Span(pixels)[got:])
+                if n == 0:
+                    raise TensorError(.format, t"{got} pixels, not {size}")
+                got += n
+            return Self(pixels^, shape[0], shape[1])
 
     def offset(self, video: Int, t: Int) -> Int:
         """Tells where a frame is.
@@ -153,7 +164,7 @@ struct MovingMnist(Movable, Sized):
 
     def __init__(
         out self, videos: ArcPointer[Videos], var clips: List[Int]
-    ) raises:
+    ) raises TensorError:
         """Selects clips.
 
         Args:
@@ -162,11 +173,11 @@ struct MovingMnist(Movable, Sized):
                 second half.
 
         Raises:
-            Error: If there is no such clip.
+            TensorError: If there is no such clip.
         """
         for clip in clips:
             if not 0 <= clip < 2 * videos[].count:
-                raise Error(t"MovingMnist: clip {clip}")
+                raise TensorError(.index, t"MovingMnist: clip {clip}")
         self.videos = videos
         self.clips = clips^
 
@@ -186,7 +197,7 @@ struct MovingMnist(Movable, Sized):
         """
         return self.videos[].frames // 2
 
-    def batch(self, indices: List[Int]) raises -> VideoBatch:
+    def batch(self, indices: List[Int]) raises TensorError -> VideoBatch:
         """Takes some clips.
 
         Threads share the clips among them. The result does not depend on
@@ -199,16 +210,18 @@ struct MovingMnist(Movable, Sized):
             The clips and their maps of digits.
 
         Raises:
-            Error: If `indices` is empty or has one that is out of range.
+            TensorError: If `indices` is empty or has one that is out of range.
         """
         var b = len(indices)
         var t = self.frames()
         if b == 0:
-            raise Error("MovingMnist: a batch of no clips")
+            raise TensorError(.value, "MovingMnist: a batch of no clips")
         var clips = List[Int](capacity=b)
         for i in indices:
             if not 0 <= i < len(self):
-                raise Error(t"MovingMnist: clip {i} of {len(self)}")
+                raise TensorError(
+                    .index, t"MovingMnist: clip {i} of {len(self)}"
+                )
             clips.append(self.clips[i])
         var video = Tensor.empty([b, 1, t, FRAME_SIDE, FRAME_SIDE], DT.float32)
         var digits = Tensor.empty([b, t, MAP_SIDE, MAP_SIDE], DT.float32)
@@ -229,7 +242,9 @@ struct MovingMnist(Movable, Sized):
         run_parallel[_copy_clip](Int(jobs.unsafe_ptr()), b)
         for i in range(b):
             if not jobs[0].done[i]:
-                raise Error(t"MovingMnist: clip {indices[i]} was not copied")
+                raise TensorError(
+                    .index, t"MovingMnist: clip {indices[i]} was not copied"
+                )
         var out = VideoBatch(video, digits)
         _ = jobs^
         return out^
@@ -308,7 +323,7 @@ def split_videos(
     *,
     train_limit: Int = 0,
     validation_limit: Int = 0,
-) raises -> MovingMnistSplit:
+) raises TensorError -> MovingMnistSplit:
     """Divides the dataset as eb_jepa does.
 
     Args:
@@ -324,11 +339,11 @@ def split_videos(
         The parts.
 
     Raises:
-        Error: If there are not more than `validation` videos.
+        TensorError: If there are not more than `validation` videos.
     """
     var n = videos.count
     if not 0 <= validation < n:
-        raise Error(t"split_videos: {validation} of {n} videos")
+        raise TensorError(.value, t"split_videos: {validation} of {n} videos")
     var train = List[Int](capacity=2 * (n - validation))
     var kept = List[Int](capacity=2 * validation)
     var order = numpy_permutation(n, SPLIT_SEED)
@@ -346,7 +361,7 @@ def split_videos(
     )
 
 
-def digit_map(frame: Span[UInt8, _]) raises -> List[Bool]:
+def digit_map(frame: Span[UInt8, _]) raises TensorError -> List[Bool]:
     """Finds the digits in a frame.
 
     Pixels brighter than halfway between the darkest and the brightest are
@@ -363,10 +378,10 @@ def digit_map(frame: Span[UInt8, _]) raises -> List[Bool]:
         Whether each cell of the 8 x 8 map is marked, by rows.
 
     Raises:
-        Error: If the image is not 64 x 64.
+        TensorError: If the image is not 64 x 64.
     """
     if len(frame) != FRAME_BYTES:
-        raise Error(t"digit_map: {len(frame)} pixels")
+        raise TensorError(.shape, t"digit_map: {len(frame)} pixels")
     var low = 255
     var high = 0
     for p in frame:
@@ -485,14 +500,17 @@ struct _MersenneTwister(Movable):
         return y ^ (y >> 18)
 
 
-def _shape(header: String) raises -> List[Int]:
+def _shape(header: String) raises TensorError -> List[Int]:
     """The dimensions in a `.npy` file's description."""
     var parts = header.split("'shape': (")
     if len(parts) != 2:
-        raise Error(t"no shape: {header}")
+        raise TensorError(.format, t"no shape: {header}")
     var out = List[Int]()
     for piece in String(parts[1]).split(")")[0].split(","):
         var number = String(piece.strip())
         if number.byte_length() > 0:
-            out.append(atol(number))
+            try:
+                out.append(atol(number))
+            except:
+                raise TensorError(.format, t"no shape: {header}")
     return out^

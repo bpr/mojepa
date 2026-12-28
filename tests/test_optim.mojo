@@ -4,6 +4,7 @@ cache they are designed for."""
 from std.testing import TestSuite, assert_equal, assert_raises, assert_true
 
 from minigrad import Tensor, graph
+from minigrad.errors import TensorError
 from minigrad.nn import BatchNorm, Linear, collect
 from mojepa import mse_loss
 from mojepa.optim import AdamW, Optimizer, ParamGroup, SGD, clip_grad_norm
@@ -62,7 +63,7 @@ def test_adamw_with_clipping() raises:
         opt.step([norm])
         assert_true(abs(norm.item() - norms[i]) < 1e-5)
         _compare(c, "adamw_clip", i, a, b)
-    with assert_raises(contains="no tensor has a gradient"):
+    with assert_raises(check=lambda (e: TensorError): e.kind == .state):
         opt.zero_grad()
         _ = clip_grad_norm([a, b], 1.0)
 
@@ -107,7 +108,7 @@ def test_warmup_cosine() raises:
         schedule.step(opt, epoch)
         # eb_jepa takes pi as 3.14159, and the cosine in float32.
         assert_true(abs(opt.lr(0) - expected[epoch]) < 1e-6)
-    with assert_raises(contains="1 warmup epochs"):
+    with assert_raises(check=lambda (e: TensorError): e.kind == .value):
         _ = WarmupCosineScheduler(1, 40, 0.3)
 
 

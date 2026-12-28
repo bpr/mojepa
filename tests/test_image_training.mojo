@@ -7,13 +7,14 @@ from std.testing import TestSuite, assert_equal, assert_raises, assert_true
 from std.utils.numerics import isfinite
 
 from minigrad import DT, Device, Tensor, graph
+from minigrad.errors import TensorError
 from mojepa.augment import Random
 from mojepa.cifar10 import Cifar10
 from mojepa.image_training import ImageConfig, ImageTrainer
 from fixtures import check_near, has_gpu
 
 
-def _data(n: Int, seed: Int) raises -> Cifar10:
+def _data(n: Int, seed: Int) raises TensorError -> Cifar10:
     """Images of two classes: broad stripes across, or down."""
     var random = Random(seed)
     var images = List[UInt8](capacity=n * 3072)
@@ -273,25 +274,25 @@ def test_mixed_precision() raises:
 def test_errors() raises:
     var c = ImageConfig()
     c.set("training.dtype", "bfloat16")
-    with assert_raises(contains="only bfloat16"):
+    with assert_raises(check=lambda (e: TensorError): e.kind == .value):
         c.set("training.dtype", "float16")
-    with assert_raises(contains="no setting 'optim.lrr'"):
+    with assert_raises(check=lambda (e: TensorError): e.kind == .value):
         c.set("optim.lrr", "1")
-    with assert_raises(contains="not vicreg or bcs"):
+    with assert_raises(check=lambda (e: TensorError): e.kind == .value):
         c.set("loss.type", "simclr")
-    with assert_raises(contains="not resnet, vit_s, or vit_b"):
+    with assert_raises(check=lambda (e: TensorError): e.kind == .value):
         c.set("model.type", "vit_l")
-    with assert_raises(contains="not positive"):
+    with assert_raises(check=lambda (e: TensorError): e.kind == .value):
         c.set("data.batch_size", "0")
     var trainer = ImageTrainer(_config("vicreg", 1))
-    with assert_raises(contains="20 images for batches of 32"):
+    with assert_raises(check=lambda (e: TensorError): e.kind == .shape):
         _ = trainer.train_epoch(_data(20, 1))
     # In the last layer: a rectifier would turn NaN into 0.
     guard case .some(ref projector) = trainer.model.projector else:
         raise Error("the model has no projector")
     ref w = projector.fc3.weight
     _ = w.assign((w.detach() / 0.0).contiguous().realize())
-    with assert_raises(contains="the loss is"):
+    with assert_raises(check=lambda (e: TensorError): e.kind == .numeric):
         _ = trainer.train_epoch(_data(32, 1))
 
 

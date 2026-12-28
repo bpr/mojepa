@@ -5,6 +5,7 @@ from std.math import sqrt
 from std.testing import TestSuite, assert_equal, assert_raises, assert_true
 
 from minigrad import Tensor
+from minigrad.errors import TensorError
 from mojepa import (
     ActionJEPA,
     Planner,
@@ -152,13 +153,13 @@ def test_errors() raises:
     var m = _narrow()
     var x = Tensor.ones(1, 6).realize()
     var planner = Planner(PlannerConfig())
-    with assert_raises(contains="0 actions in 20 rounds"):
+    with assert_raises(check=lambda (e: TensorError): e.kind == .value):
         _ = planner.plan(m, x, x, 0)
-    with assert_raises(contains="0 sequences"):
+    with assert_raises(check=lambda (e: TensorError): e.kind == .value):
         _ = planner.costs(m, x, x, List[List[Vec2]]())
-    with assert_raises(contains="20 elites of 1 sequences"):
+    with assert_raises(check=lambda (e: TensorError): e.kind == .shape):
         _ = fit_elites([[Vec2(0.0)]], [1.0], PlannerConfig())
-    with assert_raises(contains="no planner 'gradient'"):
+    with assert_raises(check=lambda (e: TensorError): e.kind == .value):
         _ = PlannerKind.named("gradient")
 
 

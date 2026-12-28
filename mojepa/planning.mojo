@@ -14,7 +14,7 @@ of `eb_jepa/planning.py`.
 
 from std.math import align_up, exp, sqrt
 
-from minigrad import DT, Tensor
+from minigrad import DT, Tensor, TensorError
 from minigrad.jit import MiniJit
 
 from .ac_video_jepa import ActionJEPA, PositionHead
@@ -42,7 +42,7 @@ struct PlannerKind(Equatable, TrivialRegisterPassable, Writable):
     The plan is the last average."""
 
     @staticmethod
-    def named(name: String) raises -> Self:
+    def named(name: String) raises TensorError -> Self:
         """Finds a kind by eb_jepa's name for it.
 
         Args:
@@ -52,7 +52,7 @@ struct PlannerKind(Equatable, TrivialRegisterPassable, Writable):
             The kind.
 
         Raises:
-            Error: If there is none of that name.
+            TensorError: If there is none of that name.
         """
         match name:
             case "mppi":
@@ -60,7 +60,7 @@ struct PlannerKind(Equatable, TrivialRegisterPassable, Writable):
             case "cem":
                 return Self.CEM
             case _:
-                raise Error(t"no planner '{name}': mppi or cem")
+                raise TensorError(.value, t"no planner '{name}': mppi or cem")
 
 
 struct PlannerConfig(Copyable):
@@ -129,7 +129,7 @@ struct Fit(Copyable):
 
 def fit_elites(
     sequences: List[List[Vec2]], costs: List[Float64], config: PlannerConfig
-) raises -> Fit:
+) raises TensorError -> Fit:
     """Fits a normal distribution to the best sequences of actions.
 
     Args:
@@ -141,14 +141,17 @@ def fit_elites(
         The distribution. For `CEM` the variance is the unbiased one.
 
     Raises:
-        Error: If there are fewer sequences than elites, or fewer than 2
+        TensorError: If there are fewer sequences than elites, or fewer than 2
             elites, or a different number of costs.
     """
     var k = config.elites
     if len(costs) != len(sequences) or not 2 <= k <= len(costs):
-        raise Error(
-            t"fit_elites: {k} elites of {len(sequences)} sequences with"
-            t" {len(costs)} costs"
+        raise TensorError(
+            .shape,
+            (
+                t"fit_elites: {k} elites of {len(sequences)} sequences with"
+                t" {len(costs)} costs"
+            ),
         )
     var order = [i for i in range(len(costs))]
     # A cost that is not a number comes last.
@@ -216,7 +219,7 @@ struct Planner(Movable):
         start: Tensor,
         goal: Tensor,
         steps_left: Int,
-    ) raises -> Plan:
+    ) raises TensorError -> Plan:
         """Plans the next actions.
 
         Args:
@@ -231,13 +234,15 @@ struct Planner(Movable):
             The plan.
 
         Raises:
-            Error: If the settings or `steps_left` make no sense, or the
+            TensorError: If the settings or `steps_left` make no sense, or the
                 shapes do not fit.
         """
         ref c = self.config
         var length = min(c.horizon, steps_left)
         if length < 1 or c.rounds < 1:
-            raise Error(t"Planner: {length} actions in {c.rounds} rounds")
+            raise TensorError(
+                .value, t"Planner: {length} actions in {c.rounds} rounds"
+            )
         var mean = List[Vec2](length=length, fill=Vec2(0.0))
         var std = List[Vec2](length=length, fill=Vec2(c.std))
         var best = List[Float64](capacity=c.rounds)
@@ -273,7 +278,7 @@ struct Planner(Movable):
         start: Tensor,
         goal: Tensor,
         sequences: List[List[Vec2]],
-    ) raises -> List[Float64]:
+    ) raises TensorError -> List[Float64]:
         """Predicts how far from the goal each sequence of actions leads.
 
         Args:
@@ -289,12 +294,12 @@ struct Planner(Movable):
             every action.
 
         Raises:
-            Error: If there are no actions, or the shapes do not fit.
+            TensorError: If there are no actions, or the shapes do not fit.
         """
         var n = len(sequences)
         var length = len(sequences[0]) if n > 0 else 0
         if length == 0:
-            raise Error(t"Planner: {n} sequences of no actions")
+            raise TensorError(.value, t"Planner: {n} sequences of no actions")
         # Actions of 0 fill up the last ones, and do not count.
         var steps = align_up(length, _HORIZON_STEP)
         if length <= self.config.horizon:
@@ -310,9 +315,9 @@ struct Planner(Movable):
         var jit = self._jits.pop(key, MiniJit())
         # A list, because a replay writes to the tensors of the last call.
         var out = jit(
-            lambda (xs: List[Tensor]) raises {imm} -> List[Tensor]: _costs(
-                model, xs
-            ),
+            lambda (xs: List[Tensor]) raises TensorError {imm} -> List[
+                Tensor
+            ]: _costs(model, xs),
             [
                 start.to(at).realize(),
                 goal.to(at).realize(),
@@ -324,7 +329,9 @@ struct Planner(Movable):
         return out^
 
 
-def _costs(model: ActionJEPA, xs: List[Tensor]) raises -> List[Tensor]:
+def _costs(
+    model: ActionJEPA, xs: List[Tensor]
+) raises TensorError -> List[Tensor]:
     """`Planner.costs()` for the start, the goal, the actions `(N, 2, T)`,
     and a weight for each of the `T + 1` representations."""
     # As with `model.unroll()`, but each state is compared with the goal while
@@ -385,7 +392,7 @@ def evaluate_planning(
     episodes: Int = 20,
     steps: Int = 200,
     seed: Int = 0,
-) raises -> PlanningEvaluation:
+) raises TensorError -> PlanningEvaluation:
     """Has an agent that plans move the dot to goals in the other room.
 
     As in eb_jepa, an episode does not stop at the goal: it succeeds if the
@@ -403,10 +410,12 @@ def evaluate_planning(
         How the episodes ended.
 
     Raises:
-        Error: If the settings make no sense.
+        TensorError: If the settings make no sense.
     """
     if episodes < 1 or steps < 1:
-        raise Error(t"evaluate_planning: {episodes} episodes of {steps} steps")
+        raise TensorError(
+            .value, t"evaluate_planning: {episodes} episodes of {steps} steps"
+        )
     var env = RoomsEnv(rooms.copy(), seed=seed)
     var planner = Planner(config, seed=seed)
     var at = model.rnn.weight_ih.device()
@@ -448,7 +457,7 @@ def evaluate_unroll(
     batches: Int = 4,
     batch_size: Int = 4,
     seed: Int = 0,
-) raises -> UnrollEvaluation:
+) raises TensorError -> UnrollEvaluation:
     """Predicts trajectories from their first observation and their actions.
 
     Args:
@@ -464,11 +473,13 @@ def evaluate_unroll(
         The errors, averaged over the trajectories.
 
     Raises:
-        Error: If the settings make no sense.
+        TensorError: If the settings make no sense.
     """
     var t = rooms.sample_steps
     if batches < 1 or t < 2:
-        raise Error(t"evaluate_unroll: {batches} batches of {t} observations")
+        raise TensorError(
+            .value, t"evaluate_unroll: {batches} batches of {t} observations"
+        )
     var random = Random(seed)
     var at = model.rnn.weight_ih.device()
     var states = List[Float64](length=t, fill=0.0)

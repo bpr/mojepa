@@ -6,6 +6,7 @@ from std.tempfile import TemporaryDirectory
 from std.testing import TestSuite, assert_equal, assert_raises, assert_true
 
 from minigrad import DT, Device, Tensor, graph
+from minigrad.errors import TensorError
 from mojepa.ac_video_training import ActionConfig, ActionTrainer
 from fixtures import check_near, has_gpu
 
@@ -207,7 +208,7 @@ def test_mixed_precision() raises:
 
 def test_settings() raises:
     var c = ActionConfig()
-    with assert_raises(contains="only bfloat16"):
+    with assert_raises(check=lambda (e: TensorError): e.kind == .value):
         c.set("training.dtype", "float16")
     c.set("data.fix_wall", "true")
     assert_true(c.rooms.fixed)
@@ -215,12 +216,12 @@ def test_settings() raises:
     assert_true(not c.rooms.fixed)
     c.set("planner.planner_name", "cem")
     assert_equal(c.planner.std, 1.5)
-    with assert_raises(contains="not true or false"):
+    with assert_raises(check=lambda (e: TensorError): e.kind == .value):
         c.set("data.fix_wall", "yes")
-    with assert_raises(contains="no setting 'model.width'"):
+    with assert_raises(check=lambda (e: TensorError): e.kind == .value):
         c.set("model.width", "3")
     c.set("data.size", "100")
-    with assert_raises(contains="batches of 384 from 100"):
+    with assert_raises(check=lambda (e: TensorError): e.kind == .value):
         _ = ActionTrainer(c)
 
 

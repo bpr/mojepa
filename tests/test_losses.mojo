@@ -5,6 +5,7 @@ from std.math import sqrt
 from std.testing import TestSuite, assert_equal, assert_raises, assert_true
 
 from minigrad import Tensor, graph
+from minigrad.errors import TensorError
 from mojepa import BCS, StateDict, VICRegLoss
 from mojepa.losses import (
     covariance_loss,
@@ -169,19 +170,19 @@ def test_the_losses_prevent_collapse() raises:
 def test_errors() raises:
     var z = Tensor.ones(4, 3)
     var bcs = BCS(4)
-    with assert_raises(contains="covariance_loss: one feature"):
+    with assert_raises(check=lambda (e: TensorError): e.kind == .shape):
         _ = covariance_loss(Tensor.ones(4, 1))
-    with assert_raises(contains="not (2 or more, D)"):
+    with assert_raises(check=lambda (e: TensorError): e.kind == .shape):
         _ = hinge_std_loss(Tensor.ones(1, 3))
-    with assert_raises(contains="mse_loss of shapes"):
+    with assert_raises(check=lambda (e: TensorError): e.kind == .shape):
         _ = VICRegLoss()(z, Tensor.ones(4, 2))
-    with assert_raises(contains="mse_loss of shapes"):
+    with assert_raises(check=lambda (e: TensorError): e.kind == .shape):
         _ = bcs(z, Tensor.ones(5, 3))
-    with assert_raises(contains="not (N, D)"):
+    with assert_raises(check=lambda (e: TensorError): e.kind == .shape):
         _ = bcs(Tensor.ones(4), Tensor.ones(4))
-    with assert_raises(contains="0 slices"):
+    with assert_raises(check=lambda (e: TensorError): e.kind == .value):
         _ = BCS(0)
-    with assert_raises(contains="at 1 points"):
+    with assert_raises(check=lambda (e: TensorError): e.kind == .shape):
         _ = epps_pulley(z, points=1)
 
 

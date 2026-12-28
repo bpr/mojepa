@@ -13,7 +13,7 @@ replay the first step's.
 
 from std.math import sqrt
 
-from minigrad import DT, Tensor
+from minigrad import DT, Tensor, TensorError
 from minigrad.graph import graph
 
 from .state import StateDict, Stateful, join
@@ -111,7 +111,7 @@ struct AdamW(Movable, Optimizer, Stateful):
         beta1: Float64 = 0.9,
         beta2: Float64 = 0.999,
         eps: Float64 = 1e-8,
-    ) raises:
+    ) raises TensorError:
         """Turns on the gradients of the parameters.
 
         Args:
@@ -123,7 +123,7 @@ struct AdamW(Movable, Optimizer, Stateful):
             eps: The term added to the denominator (defaults to 1e-8).
 
         Raises:
-            Error: If the state cannot be allocated.
+            TensorError: If the state cannot be allocated.
         """
         self.beta1 = beta1
         self.beta2 = beta2
@@ -166,7 +166,7 @@ struct AdamW(Movable, Optimizer, Stateful):
         """Discards every gradient."""
         _zero_grad(self._trained)
 
-    def step(mut self, also: List[Tensor] = []) raises:
+    def step(mut self, also: List[Tensor] = []) raises TensorError:
         """Updates the parameters from their gradients.
 
         Parameters without a gradient are left alone. The forward and
@@ -177,7 +177,7 @@ struct AdamW(Movable, Optimizer, Stateful):
                 whose value then costs nothing to read (defaults to none).
 
         Raises:
-            Error: If the update cannot be computed.
+            TensorError: If the update cannot be computed.
         """
         var t = Int(self._step.item()) + 1
         _ = self._step.assign(_scalar(Float64(t), DT.int64))
@@ -213,7 +213,9 @@ struct AdamW(Movable, Optimizer, Stateful):
                 out.append(p)
         Tensor.realize_all(out)
 
-    def add_state(self, prefix: String, mut state: StateDict) raises:
+    def add_state(
+        self, prefix: String, mut state: StateDict
+    ) raises TensorError:
         """Adds the step count and the running means.
 
         They are numbered in the order of the parameters, so the groups
@@ -225,7 +227,7 @@ struct AdamW(Movable, Optimizer, Stateful):
             state: The dictionary to add to.
 
         Raises:
-            Error: If a name is taken.
+            TensorError: If a name is taken.
         """
         state.add(join(prefix, "step"), self._step)
         _add_numbered(join(prefix, "exp_avg"), self._m, state)
@@ -254,7 +256,7 @@ struct SGD(Movable, Optimizer, Stateful):
         var groups: List[ParamGroup],
         momentum: Float64 = 0.0,
         nesterov: Bool = False,
-    ) raises:
+    ) raises TensorError:
         """Turns on the gradients of the parameters.
 
         Args:
@@ -265,10 +267,10 @@ struct SGD(Movable, Optimizer, Stateful):
                 `False`).
 
         Raises:
-            Error: If `nesterov` is set without momentum.
+            TensorError: If `nesterov` is set without momentum.
         """
         if nesterov and momentum <= 0.0:
-            raise Error("SGD: Nesterov momentum needs a momentum")
+            raise TensorError(.value, "SGD: Nesterov momentum needs a momentum")
         self.momentum = momentum
         self.nesterov = nesterov
         self._trained = _trained_params(groups)
@@ -309,7 +311,7 @@ struct SGD(Movable, Optimizer, Stateful):
         """Discards every gradient."""
         _zero_grad(self._trained)
 
-    def step(mut self, also: List[Tensor] = []) raises:
+    def step(mut self, also: List[Tensor] = []) raises TensorError:
         """Updates the parameters from their gradients.
 
         Parameters without a gradient are left alone. The forward and
@@ -320,7 +322,7 @@ struct SGD(Movable, Optimizer, Stateful):
                 whose value then costs nothing to read (defaults to none).
 
         Raises:
-            Error: If the update cannot be computed.
+            TensorError: If the update cannot be computed.
         """
         var out = _with_buffers(also, self.groups)
         for g in range(len(self.groups)):
@@ -345,7 +347,9 @@ struct SGD(Movable, Optimizer, Stateful):
                 out.append(p)
         Tensor.realize_all(out)
 
-    def add_state(self, prefix: String, mut state: StateDict) raises:
+    def add_state(
+        self, prefix: String, mut state: StateDict
+    ) raises TensorError:
         """Adds the running sums, numbered in the order of the parameters.
 
         Args:
@@ -353,7 +357,7 @@ struct SGD(Movable, Optimizer, Stateful):
             state: The dictionary to add to.
 
         Raises:
-            Error: If a name is taken.
+            TensorError: If a name is taken.
         """
         _add_numbered(join(prefix, "momentum_buffer"), self._buf, state)
 
@@ -395,7 +399,7 @@ struct LARS(Movable, Optimizer, Stateful):
         momentum: Float64 = 0.9,
         eta: Float64 = 0.02,
         eps: Float64 = 1e-8,
-    ) raises:
+    ) raises TensorError:
         """Turns on the gradients of the parameters.
 
         Args:
@@ -406,7 +410,7 @@ struct LARS(Movable, Optimizer, Stateful):
             eps: The term added to the denominator (defaults to 1e-8).
 
         Raises:
-            Error: If the state cannot be allocated.
+            TensorError: If the state cannot be allocated.
         """
         self.momentum = momentum
         self.eta = eta
@@ -449,7 +453,7 @@ struct LARS(Movable, Optimizer, Stateful):
         """Discards every gradient."""
         _zero_grad(self._trained)
 
-    def step(mut self, also: List[Tensor] = []) raises:
+    def step(mut self, also: List[Tensor] = []) raises TensorError:
         """Updates the parameters from their gradients.
 
         Parameters without a gradient are left alone. The forward and
@@ -460,7 +464,7 @@ struct LARS(Movable, Optimizer, Stateful):
                 whose value then costs nothing to read (defaults to none).
 
         Raises:
-            Error: If the update cannot be computed.
+            TensorError: If the update cannot be computed.
         """
         var out = _with_buffers(also, self.groups)
         for g in range(len(self.groups)):
@@ -485,7 +489,7 @@ struct LARS(Movable, Optimizer, Stateful):
 
     def _scaled(
         self, p: Tensor, grad: Tensor, rate: Tensor, decay: Float64
-    ) raises -> Tensor:
+    ) raises TensorError -> Tensor:
         """The gradient of `p` with weight decay, scaled."""
         var p_norm = p.square().sum().sqrt()
         var g_norm = grad.square().sum().sqrt()
@@ -497,7 +501,9 @@ struct LARS(Movable, Optimizer, Stateful):
         var applies = (p_norm * g_norm).ne(0.0)
         return applies.where((grad + p * decay) * scale, grad)
 
-    def add_state(self, prefix: String, mut state: StateDict) raises:
+    def add_state(
+        self, prefix: String, mut state: StateDict
+    ) raises TensorError:
         """Adds the running sums, numbered in the order of the parameters.
 
         Args:
@@ -505,12 +511,14 @@ struct LARS(Movable, Optimizer, Stateful):
             state: The dictionary to add to.
 
         Raises:
-            Error: If a name is taken.
+            TensorError: If a name is taken.
         """
         _add_numbered(join(prefix, "momentum_buffer"), self._buf, state)
 
 
-def clip_grad_norm(params: List[Tensor], max_norm: Float64) raises -> Tensor:
+def clip_grad_norm(
+    params: List[Tensor], max_norm: Float64
+) raises TensorError -> Tensor:
     """Scales gradients down so that their joint norm is at most a limit.
 
     Call it between `backward()` and `step()`. Like PyTorch's
@@ -526,7 +534,7 @@ def clip_grad_norm(params: List[Tensor], max_norm: Float64) raises -> Tensor:
         to have it computed there.
 
     Raises:
-        Error: If no tensor has a gradient.
+        TensorError: If no tensor has a gradient.
     """
     var total: Optional[Tensor] = None
     for p in params:
@@ -537,7 +545,7 @@ def clip_grad_norm(params: List[Tensor], max_norm: Float64) raises -> Tensor:
             else:
                 total = s
     guard case .some(squares) = total else:
-        raise Error("clip_grad_norm: no tensor has a gradient")
+        raise TensorError(.state, "clip_grad_norm: no tensor has a gradient")
     var norm = squares.sqrt()
     var scale = (max_norm / (norm + 1e-6)).minimum(norm.ones_like())
     for p in params:
@@ -559,12 +567,14 @@ def _set_grad(p: Tensor, grad: Tensor):
     _ = node^
 
 
-def _scalar(value: Float64, dtype: DT = DT.float32) -> Tensor:
+def _scalar(
+    value: Float64, dtype: DT = DT.float32
+) raises TensorError -> Tensor:
     """A scalar the graph treats as data, not as a constant."""
     return Tensor.from_list([value], [], dtype)
 
 
-def _counter() -> Tensor:
+def _counter() raises TensorError -> Tensor:
     """A step count of 0, to be kept in a `StateDict`."""
     return _scalar(0.0, DT.int64)
 
@@ -584,7 +594,9 @@ def _trained_params(groups: List[ParamGroup]) -> List[List[Tensor]]:
     return out^
 
 
-def _zeros_like(params: List[List[Tensor]]) raises -> List[List[Tensor]]:
+def _zeros_like(
+    params: List[List[Tensor]],
+) raises TensorError -> List[List[Tensor]]:
     """A buffer of zeros for each parameter."""
     var out = List[List[Tensor]]()
     for group in params:
@@ -613,7 +625,7 @@ def _zero_grad(params: List[List[Tensor]]):
 
 def _add_numbered(
     prefix: String, tensors: List[List[Tensor]], mut state: StateDict
-) raises:
+) raises TensorError:
     """Adds the tensors as `prefix.0`, `prefix.1`, and so on."""
     var n = 0
     for group in tensors:

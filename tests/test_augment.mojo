@@ -4,6 +4,7 @@ and the random choices."""
 from std.testing import TestSuite, assert_equal, assert_raises, assert_true
 
 from minigrad import Tensor
+from minigrad.errors import TensorError
 from mojepa.augment import (
     Image,
     Random,
@@ -22,7 +23,7 @@ from mojepa.cifar10 import Cifar10
 from fixtures import Case
 
 
-def _image(t: Tensor) raises -> Image:
+def _image(t: Tensor) raises TensorError -> Image:
     var pixels = List[UInt8]()
     for v in t.tolist():
         pixels.append(UInt8(Int(v)))
@@ -53,8 +54,9 @@ def test_resized_crop() raises:
                 32,
             )
             _same(got, c[name].select(0, i), String(t"{name} {i}"))
-    with assert_raises(contains="resized_crop: 30 x 10 at (3, 0)"):
-        _ = resized_crop(_image(c["image"]), 3, 0, 30, 10, 32)
+    var small = _image(c["image"])
+    with assert_raises(check=lambda (e: TensorError): e.kind == .value):
+        _ = resized_crop(small, 3, 0, 30, 10, 32)
 
 
 def _check_adjust[
@@ -195,12 +197,12 @@ def test_view_probabilities() raises:
 
 
 def test_dataset_errors() raises:
-    with assert_raises(contains="5 bytes for 1 images"):
+    with assert_raises(check=lambda (e: TensorError): e.kind == .shape):
         _ = Cifar10([1, 2, 3, 4, 5], [0])
-    with assert_raises(contains="tools/get_cifar10.sh"):
+    with assert_raises(check=lambda (e: TensorError): e.kind == .file):
         _ = Cifar10.load("/nonexistent", train=True)
     var data = Cifar10(List[UInt8](length=3072, fill=0), [0])
-    with assert_raises(contains="images 0 to 2 of 1"):
+    with assert_raises(check=lambda (e: TensorError): e.kind == .index):
         _ = data.batch(0, 2)
 
 

@@ -95,10 +95,13 @@ Bazel.
   names stay: the rule is mostly for internal code, and names that match
   an external API may be excepted. Existing internal ones are not renamed
   either unless the user asks.
-- **The library raises plain `Error`,** as minigrad does. Ask the user
-  before introducing a typed error. The typed `assert_raises` overloads
-  can't match `Error`, so tests use `assert_raises(contains=...)` with the
-  message.
+- **The library raises `TensorError`** (`minigrad's, `minigrad.errors``), private
+  functions too: `raise TensorError(.shape, message)`. It has no
+  error type of its own: use minigrad's kinds.
+  Tests check the kind:
+  `assert_raises(check=lambda (e: TensorError): e.kind == .shape)`. A helper
+  called inside that block must be `raises TensorError` as well, or the
+  block raises plain `Error` and the check never sees the error.
 - **Toolchain.** mojepa is developed on the 1.4 nightly, and the package
   must also compile on Mojo 1.3: use nothing that only 1.4 has.
 - Run `pixi run format` and `pixi run test` before calling a change

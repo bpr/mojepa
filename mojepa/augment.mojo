@@ -12,6 +12,8 @@ so a run repeats exactly, and can go on from a checkpoint.
 
 from std.math import clamp, cos, exp, log, pi, sqrt
 
+from minigrad.errors import TensorError
+
 
 struct Random(Copyable):
     """A small random number generator (SplitMix64).
@@ -100,7 +102,7 @@ struct Image(Copyable):
 
     def __init__(
         out self, height: Int, width: Int, var pixels: List[UInt8]
-    ) raises:
+    ) raises TensorError:
         """Wraps pixels.
 
         Args:
@@ -109,10 +111,12 @@ struct Image(Copyable):
             pixels: The red, green, and blue planes.
 
         Raises:
-            Error: If the number of pixels does not fit.
+            TensorError: If the number of pixels does not fit.
         """
         if len(pixels) != 3 * height * width:
-            raise Error(t"Image: {len(pixels)} values for {height} x {width}")
+            raise TensorError(
+                .shape, t"Image: {len(pixels)} values for {height} x {width}"
+            )
         self.height = height
         self.width = width
         self.pixels = pixels^
@@ -123,7 +127,7 @@ struct Image(Copyable):
 
 def resized_crop(
     image: Image, top: Int, left: Int, height: Int, width: Int, size: Int
-) raises -> Image:
+) raises TensorError -> Image:
     """Cuts a rectangle out and resizes it to a square.
 
     As in Pillow, resizing is bilinear with antialiasing, first along rows
@@ -144,7 +148,7 @@ def resized_crop(
         A `size` x `size` image.
 
     Raises:
-        Error: If the rectangle is empty or not within the image.
+        TensorError: If the rectangle is empty or not within the image.
     """
     if (
         min(top, left) < 0
@@ -152,9 +156,12 @@ def resized_crop(
         or top + height > image.height
         or left + width > image.width
     ):
-        raise Error(
-            t"resized_crop: {height} x {width} at ({top}, {left}) of"
-            t" {image.height} x {image.width}, to {size}"
+        raise TensorError(
+            .value,
+            (
+                t"resized_crop: {height} x {width} at ({top}, {left}) of"
+                t" {image.height} x {image.width}, to {size}"
+            ),
         )
     var across = _Resampling(width, size)
     var down = _Resampling(height, size)
@@ -429,7 +436,9 @@ def hsv_to_rgb(h: UInt8, s: UInt8, v: UInt8) -> Array[UInt8, 3]:
 # ---- eb_jepa's random choices
 
 
-def random_view(image: Image, size: Int, mut random: Random) raises -> Image:
+def random_view(
+    image: Image, size: Int, mut random: Random
+) raises TensorError -> Image:
     """Makes a view of an image for training, as `image_jepa` does.
 
     Args:
@@ -441,7 +450,7 @@ def random_view(image: Image, size: Int, mut random: Random) raises -> Image:
         A `size` x `size` image.
 
     Raises:
-        Error: If the image is empty.
+        TensorError: If the image is empty.
     """
     var crop = random_crop(image.height, image.width, random)
     var view = resized_crop(image, crop[0], crop[1], crop[2], crop[3], size)

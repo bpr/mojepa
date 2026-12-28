@@ -17,7 +17,7 @@ classifier, `heads`, is left out.
 
 from std.math import sqrt
 
-from minigrad import Tensor
+from minigrad import Tensor, TensorError
 from minigrad.nn import Conv2d, LayerNorm, Linear, Module, collect
 
 from .functional import gelu
@@ -43,7 +43,7 @@ struct EncoderBlock(Copyable, Module, Stateful):
 
     def __init__(
         out self, hidden_dim: Int, num_heads: Int, mlp_dim: Int
-    ) raises:
+    ) raises TensorError:
         """Draws the weights as torchvision does.
 
         Args:
@@ -52,7 +52,7 @@ struct EncoderBlock(Copyable, Module, Stateful):
             mlp_dim: The size between the linear layers.
 
         Raises:
-            Error: If `num_heads` does not divide `hidden_dim`.
+            TensorError: If `num_heads` does not divide `hidden_dim`.
         """
         self.ln_1 = LayerNorm(hidden_dim, eps=1e-6)
         self.self_attention = MultiheadAttention(hidden_dim, num_heads)
@@ -60,7 +60,7 @@ struct EncoderBlock(Copyable, Module, Stateful):
         self.fc1 = _mlp_layer(hidden_dim, mlp_dim)
         self.fc2 = _mlp_layer(mlp_dim, hidden_dim)
 
-    def __call__(self, x: Tensor) raises -> Tensor:
+    def __call__(self, x: Tensor) raises TensorError -> Tensor:
         """Applies the block.
 
         Args:
@@ -70,7 +70,7 @@ struct EncoderBlock(Copyable, Module, Stateful):
             The new tokens, of the same shape.
 
         Raises:
-            Error: If the shape of `x` does not fit.
+            TensorError: If the shape of `x` does not fit.
         """
         var h = x + self.self_attention(self.ln_1(x))
         return h + self.fc2(gelu(self.fc1(self.ln_2(h))))
@@ -85,7 +85,9 @@ struct EncoderBlock(Copyable, Module, Stateful):
             self.ln_1, self.self_attention, self.ln_2, self.fc1, self.fc2
         )
 
-    def add_state(self, prefix: String, mut state: StateDict) raises:
+    def add_state(
+        self, prefix: String, mut state: StateDict
+    ) raises TensorError:
         """Adds the tensors under torchvision's names.
 
         Args:
@@ -93,7 +95,7 @@ struct EncoderBlock(Copyable, Module, Stateful):
             state: The dictionary to add to.
 
         Raises:
-            Error: If a name is taken.
+            TensorError: If a name is taken.
         """
         state.add(join(prefix, "ln_1"), self.ln_1)
         state.add(join(prefix, "self_attention"), self.self_attention)
@@ -136,7 +138,7 @@ struct VisionTransformer(Backbone, Copyable):
         hidden_dim: Int,
         mlp_dim: Int,
         in_channels: Int = 3,
-    ) raises:
+    ) raises TensorError:
         """Draws the weights as torchvision does.
 
         Args:
@@ -149,13 +151,16 @@ struct VisionTransformer(Backbone, Copyable):
             in_channels: The channels of the images (defaults to 3).
 
         Raises:
-            Error: If `patch_size` does not divide `image_size`, or
+            TensorError: If `patch_size` does not divide `image_size`, or
                 `num_heads` does not divide `hidden_dim`.
         """
         if patch_size < 1 or image_size % patch_size != 0:
-            raise Error(
-                t"patches of size {patch_size} do not divide images of size"
-                t" {image_size}"
+            raise TensorError(
+                .value,
+                (
+                    t"patches of size {patch_size} do not divide images of size"
+                    t" {image_size}"
+                ),
             )
         self.image_size = image_size
         self.conv_proj = _patch_layer(in_channels, hidden_dim, patch_size)
@@ -179,7 +184,7 @@ struct VisionTransformer(Backbone, Copyable):
         """
         return self.class_token.shape()[2]
 
-    def __call__(self, x: Tensor) raises -> Tensor:
+    def __call__(self, x: Tensor) raises TensorError -> Tensor:
         """Computes the features of images.
 
         Args:
@@ -190,7 +195,7 @@ struct VisionTransformer(Backbone, Copyable):
             last block, normalized.
 
         Raises:
-            Error: If the shape of `x` does not fit.
+            TensorError: If the shape of `x` does not fit.
         """
         var shape = x.shape()
         if (
@@ -198,9 +203,12 @@ struct VisionTransformer(Backbone, Copyable):
             or shape[2] != self.image_size
             or shape[3] != self.image_size
         ):
-            raise Error(
-                t"VisionTransformer: input {shape}, not images of size"
-                t" {self.image_size}"
+            raise TensorError(
+                .shape,
+                (
+                    t"VisionTransformer: input {shape}, not images of size"
+                    t" {self.image_size}"
+                ),
             )
         var n = shape[0]
         var dim = self.features_dim()
@@ -225,7 +233,9 @@ struct VisionTransformer(Backbone, Copyable):
         out.extend(self.ln.parameters())
         return out^
 
-    def add_state(self, prefix: String, mut state: StateDict) raises:
+    def add_state(
+        self, prefix: String, mut state: StateDict
+    ) raises TensorError:
         """Adds the tensors under torchvision's names.
 
         Args:
@@ -233,7 +243,7 @@ struct VisionTransformer(Backbone, Copyable):
             state: The dictionary to add to.
 
         Raises:
-            Error: If a name is taken.
+            TensorError: If a name is taken.
         """
         state.add(join(prefix, "class_token"), self.class_token)
         state.add(join(prefix, "conv_proj"), self.conv_proj)
@@ -247,7 +257,7 @@ struct VisionTransformer(Backbone, Copyable):
 
 def vit_s(
     image_size: Int = 32, patch_size: Int = 8
-) raises -> VisionTransformer:
+) raises TensorError -> VisionTransformer:
     """Creates ViT-S, eb_jepa's `vit_s`: 12 blocks of 6 heads, with tokens
     of size 384.
 
@@ -259,14 +269,14 @@ def vit_s(
         The network, with new weights.
 
     Raises:
-        Error: If `patch_size` does not divide `image_size`.
+        TensorError: If `patch_size` does not divide `image_size`.
     """
     return VisionTransformer(image_size, patch_size, 12, 6, 384, 4 * 384)
 
 
 def vit_b(
     image_size: Int = 32, patch_size: Int = 8
-) raises -> VisionTransformer:
+) raises TensorError -> VisionTransformer:
     """Creates ViT-B, eb_jepa's `vit_b`: 12 blocks of 12 heads, with tokens
     of size 768.
 
@@ -278,14 +288,14 @@ def vit_b(
         The network, with new weights.
 
     Raises:
-        Error: If `patch_size` does not divide `image_size`.
+        TensorError: If `patch_size` does not divide `image_size`.
     """
     return VisionTransformer(image_size, patch_size, 12, 12, 768, 4 * 768)
 
 
 def _patch_layer(
     in_channels: Int, hidden_dim: Int, patch_size: Int
-) raises -> Conv2d:
+) raises TensorError -> Conv2d:
     """The map from patches to tokens with torchvision's initialization:
     a variance of one over the values in a patch, and biases of 0."""
     var layer = Conv2d(in_channels, hidden_dim, patch_size, stride=patch_size)
@@ -297,7 +307,9 @@ def _patch_layer(
     return layer^
 
 
-def _mlp_layer(in_features: Int, out_features: Int) raises -> Linear:
+def _mlp_layer(
+    in_features: Int, out_features: Int
+) raises TensorError -> Linear:
     """A layer with torchvision's initialization: `xavier_uniform_`, and
     biases that are nearly 0."""
     var layer = Linear(in_features, out_features)

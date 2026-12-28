@@ -4,6 +4,7 @@ narrow, to keep the fixtures small."""
 from std.testing import TestSuite, assert_equal, assert_raises, assert_true
 
 from minigrad import Tensor
+from minigrad.errors import TensorError
 from mojepa import (
     DetHead,
     ImageDecoder,
@@ -117,7 +118,7 @@ def test_average_precision() raises:
     assert_equal(average_precision([0.9, 0.1], [False, True]), 0.5)
     assert_equal(average_precision([0.5, 0.5], [False, True]), 0.5)
     assert_equal(average_precision([0.5, 0.5], [False, False]), 0.0)
-    with assert_raises(contains="2 scores for 1"):
+    with assert_raises(check=lambda (e: TensorError): e.kind == .shape):
         _ = average_precision([0.5, 0.5], [False])
 
 
@@ -140,11 +141,11 @@ def test_full_size() raises:
 
 def test_errors() raises:
     var m = _narrow()
-    with assert_raises(contains="2 frames leave none"):
+    with assert_raises(check=lambda (e: TensorError): e.kind == .value):
         _ = m.unroll(Tensor.ones(1, 3, 2, 8, 8), 1)
-    with assert_raises(contains="0 steps"):
+    with assert_raises(check=lambda (e: TensorError): e.kind == .value):
         _ = m.loss(Tensor.ones(1, 1, 4, 8, 8), 0, VCLoss(1.0, 1.0))
-    with assert_raises(contains="1 sizes"):
+    with assert_raises(check=lambda (e: TensorError): e.kind == .value):
         _ = MLPProjector([3])
 
 

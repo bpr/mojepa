@@ -4,6 +4,7 @@ to keep the fixtures small."""
 from std.testing import TestSuite, assert_equal, assert_raises, assert_true
 
 from minigrad import Tensor
+from minigrad.errors import TensorError
 from mojepa import StateDict, VisionTransformer, vit_b, vit_s
 from mojepa.nn import MultiheadAttention
 from fixtures import Case
@@ -88,14 +89,14 @@ def test_full_sizes() raises:
 
 
 def test_errors() raises:
-    with assert_raises(contains="patches of size 5"):
+    with assert_raises(check=lambda (e: TensorError): e.kind == .value):
         _ = vit_s(patch_size=5)
-    with assert_raises(contains="5 heads do not divide"):
+    with assert_raises(check=lambda (e: TensorError): e.kind == .value):
         _ = MultiheadAttention(12, 5)
     var m = VisionTransformer(8, 4, 1, 2, 8, 8)
-    with assert_raises(contains="not images of size 8"):
+    with assert_raises(check=lambda (e: TensorError): e.kind == .shape):
         _ = m(Tensor.ones(2, 3, 8, 12))
-    with assert_raises(contains="conv of input"):
+    with assert_raises(check=lambda (e: TensorError): e.kind == .shape):
         _ = m(Tensor.ones(2, 1, 8, 8))
 
 

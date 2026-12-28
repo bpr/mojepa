@@ -16,7 +16,7 @@ Positions are `(x, y)` in pixels, with `y` pointing down.
 
 from std.math import acos, clamp, copysign, cos, exp, log, pi, sin, sqrt
 
-from minigrad import DT, Tensor
+from minigrad import DT, Tensor, TensorError
 
 from .augment import Random
 
@@ -67,7 +67,7 @@ def location_mse_scale() -> Float64:
     return scale * scale
 
 
-def normalize_video(video: Tensor) raises -> Tensor:
+def normalize_video(video: Tensor) raises TensorError -> Tensor:
     """Scales every channel of every observation to the range 0 to 1, then
     to mean 0 and standard deviation 1 over eb_jepa's data.
 
@@ -78,12 +78,13 @@ def normalize_video(video: Tensor) raises -> Tensor:
         The normalized observations, in `float32`.
 
     Raises:
-        Error: If the shape of `video` does not fit.
+        TensorError: If the shape of `video` does not fit.
     """
     var s = video.shape()
     if len(s) != 5 or s[1] != 2:
-        raise Error(
-            t"normalize_video: observations of shape {s}, not (B, 2, T, H, W)"
+        raise TensorError(
+            .shape,
+            t"normalize_video: observations of shape {s}, not (B, 2, T, H, W)",
         )
     var x = video.cast(DT.float32)
     x = x - x.min(3, 4, keepdim=True)
@@ -558,7 +559,9 @@ struct TwoRooms(Copyable):
                 )
                 pixels[y * self.side + x] = 255 if wall or outer else 0
 
-    def render(self, at: List[Vec2], layout: Layout) raises -> Tensor:
+    def render(
+        self, at: List[Vec2], layout: Layout
+    ) raises TensorError -> Tensor:
         """Observes a dot at some positions.
 
         Args:
@@ -569,17 +572,17 @@ struct TwoRooms(Copyable):
             The observations, `(1, 2, T, side, side)`, in `uint8`.
 
         Raises:
-            Error: If there are no positions.
+            TensorError: If there are no positions.
         """
         if len(at) == 0:
-            raise Error("render: no positions")
+            raise TensorError(.value, "render: no positions")
         var out = Tensor.empty([1, 2, len(at), self.side, self.side], DT.uint8)
         self._render_into(at, layout, out, 0)
         return out
 
     def _render_into(
         self, at: List[Vec2], layout: Layout, video: Tensor, index: Int
-    ) raises:
+    ) raises TensorError:
         """Renders into place `index` of `video`, `(B, 2, len(at), side,
         side)`."""
         var size = self.side * self.side
@@ -601,7 +604,9 @@ struct TwoRooms(Copyable):
 
     # ---- data
 
-    def batch(self, size: Int, mut random: Random) raises -> RoomsBatch:
+    def batch(
+        self, size: Int, mut random: Random
+    ) raises TensorError -> RoomsBatch:
         """Makes training data: a part of each of some new trajectories.
 
         Args:
@@ -612,14 +617,17 @@ struct TwoRooms(Copyable):
             The batch.
 
         Raises:
-            Error: If `size` is not positive, or `walk_steps` is not more
+            TensorError: If `size` is not positive, or `walk_steps` is not more
                 than `sample_steps`.
         """
         var t = self.sample_steps
         if size < 1 or not 1 <= t < self.walk_steps:
-            raise Error(
-                t"TwoRooms: {size} trajectories, {t} observations of"
-                t" {self.walk_steps}"
+            raise TensorError(
+                .value,
+                (
+                    t"TwoRooms: {size} trajectories, {t} observations of"
+                    t" {self.walk_steps}"
+                ),
             )
         var video = Tensor.empty([size, 2, t, self.side, self.side], DT.uint8)
         var actions = List[Float64](length=size * 2 * t, fill=0.0)
@@ -706,25 +714,25 @@ struct RoomsEnv(Movable):
         var noise = Vec2(self._random.normal(), self._random.normal()) * 0.5
         self.at = self.rooms.bump(self.at, action, self.layout, noise)
 
-    def observe(self) raises -> Tensor:
+    def observe(self) raises TensorError -> Tensor:
         """Observes the dot.
 
         Returns:
             The normalized observation, `(1, 2, 1, side, side)`.
 
         Raises:
-            Error: If it cannot be computed.
+            TensorError: If it cannot be computed.
         """
         return normalize_video(self.rooms.render([self.at], self.layout))
 
-    def observe_goal(self) raises -> Tensor:
+    def observe_goal(self) raises TensorError -> Tensor:
         """Observes the dot as it would look at the goal.
 
         Returns:
             The normalized observation, `(1, 2, 1, side, side)`.
 
         Raises:
-            Error: If it cannot be computed.
+            TensorError: If it cannot be computed.
         """
         return normalize_video(self.rooms.render([self.goal], self.layout))
 

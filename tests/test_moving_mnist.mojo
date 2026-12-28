@@ -12,6 +12,8 @@ from mojepa.moving_mnist import (
 )
 from fixtures import Case
 
+from minigrad.errors import TensorError
+
 
 def _header(shape: String, descr: String = "|u1") -> List[UInt8]:
     """The start of a `.npy` file, as NumPy writes it."""
@@ -84,21 +86,21 @@ def test_file() raises:
 def test_damaged_files() raises:
     with TemporaryDirectory() as dir:
         var path = String(t"{dir}/videos.npy")
-        with assert_raises(contains="tools/get_moving_mnist.sh"):
+        with assert_raises(check=lambda (e: TensorError): e.kind == .file):
             _ = Videos.load(path)
         _write(path, [1, 2, 3])
-        with assert_raises(contains="not a version 1 .npy file"):
+        with assert_raises(check=lambda (e: TensorError): e.kind == .format):
             _ = Videos.load(path)
         var short = _header("2, 1, 64, 64")
         short.extend(_pixels(1, 1))
         _write(path, short)
-        with assert_raises(contains="4096 pixels, not 8192"):
+        with assert_raises(check=lambda (e: TensorError): e.kind == .format):
             _ = Videos.load(path)
         _write(path, _header("2, 1, 64, 64", "<f4"))
-        with assert_raises(contains="not bytes"):
+        with assert_raises(check=lambda (e: TensorError): e.kind == .format):
             _ = Videos.load(path)
         _write(path, _header("2, 1, 32, 32"))
-        with assert_raises(contains="not 64 x 64"):
+        with assert_raises(check=lambda (e: TensorError): e.kind == .format):
             _ = Videos.load(path)
 
 
@@ -146,7 +148,7 @@ def test_order_and_limits() raises:
     assert_equal(a, data.train.order(1, 0))
     sort(a)
     assert_equal(a, [i for i in range(7)])
-    with assert_raises(contains="clip 7 of 7"):
+    with assert_raises(check=lambda (e: TensorError): e.kind == .index):
         _ = data.train.batch([7])
 
 

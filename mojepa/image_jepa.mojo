@@ -19,7 +19,7 @@ opt.step([terms.loss])
 
 from std.utils import Variant
 
-from minigrad import Tensor
+from minigrad import Tensor, TensorError
 from minigrad.nn import BatchNorm, Linear, Module, collect
 
 from .resnet import Backbone, ResNet18
@@ -63,7 +63,7 @@ struct AnyBackbone(Backbone, Movable):
             return self._net[ResNet18].features_dim()
         return self._net[VisionTransformer].features_dim()
 
-    def __call__(self, x: Tensor) raises -> Tensor:
+    def __call__(self, x: Tensor) raises TensorError -> Tensor:
         """Computes the features of images.
 
         Args:
@@ -73,7 +73,7 @@ struct AnyBackbone(Backbone, Movable):
             The features, `(N, features_dim())`.
 
         Raises:
-            Error: If the shape of `x` does not fit.
+            TensorError: If the shape of `x` does not fit.
         """
         if self._net.isa[ResNet18]():
             return self._net[ResNet18](x)
@@ -89,7 +89,9 @@ struct AnyBackbone(Backbone, Movable):
             return self._net[ResNet18].parameters()
         return self._net[VisionTransformer].parameters()
 
-    def add_state(self, prefix: String, mut state: StateDict) raises:
+    def add_state(
+        self, prefix: String, mut state: StateDict
+    ) raises TensorError:
         """Adds the tensors under the network's own names.
 
         Args:
@@ -97,7 +99,7 @@ struct AnyBackbone(Backbone, Movable):
             state: The dictionary to add to.
 
         Raises:
-            Error: If a name is taken.
+            TensorError: If a name is taken.
         """
         if self._net.isa[ResNet18]():
             self._net[ResNet18].add_state(prefix, state)
@@ -121,7 +123,7 @@ struct Projector(Copyable, Module, Stateful):
 
     def __init__(
         out self, in_features: Int, hidden: Int, out_features: Int
-    ) raises:
+    ) raises TensorError:
         """Draws the weights and biases as PyTorch does.
 
         Args:
@@ -130,7 +132,7 @@ struct Projector(Copyable, Module, Stateful):
             out_features: The size of the embeddings.
 
         Raises:
-            Error: If the layers cannot be allocated.
+            TensorError: If the layers cannot be allocated.
         """
         self.fc1 = Linear(in_features, hidden)
         self.bn1 = BatchNorm(hidden)
@@ -138,7 +140,7 @@ struct Projector(Copyable, Module, Stateful):
         self.bn2 = BatchNorm(hidden)
         self.fc3 = Linear(hidden, out_features)
 
-    def __call__(self, x: Tensor) raises -> Tensor:
+    def __call__(self, x: Tensor) raises TensorError -> Tensor:
         """Applies the layers.
 
         Args:
@@ -148,7 +150,7 @@ struct Projector(Copyable, Module, Stateful):
             The embeddings, `(N, out_features)`.
 
         Raises:
-            Error: If the shape of `x` does not fit.
+            TensorError: If the shape of `x` does not fit.
         """
         var h = self.bn1(self.fc1(x)).relu()
         h = self.bn2(self.fc2(h)).relu()
@@ -162,7 +164,9 @@ struct Projector(Copyable, Module, Stateful):
         """
         return collect(self.fc1, self.bn1, self.fc2, self.bn2, self.fc3)
 
-    def add_state(self, prefix: String, mut state: StateDict) raises:
+    def add_state(
+        self, prefix: String, mut state: StateDict
+    ) raises TensorError:
         """Adds the tensors, named by position as in PyTorch's
         `Sequential`, which counts the rectifiers.
 
@@ -171,7 +175,7 @@ struct Projector(Copyable, Module, Stateful):
             state: The dictionary to add to.
 
         Raises:
-            Error: If a name is taken.
+            TensorError: If a name is taken.
         """
         state.add(join(prefix, "0"), self.fc1)
         state.add(join(prefix, "1"), self.bn1)
@@ -209,7 +213,7 @@ struct ImageSSL[B: Backbone & Movable & Deinitable](Module, Movable, Stateful):
         proj_output_dim: Int = 2048,
         *,
         use_projector: Bool = True,
-    ) raises:
+    ) raises TensorError:
         """Creates a projector for a backbone.
 
         Args:
@@ -221,7 +225,7 @@ struct ImageSSL[B: Backbone & Movable & Deinitable](Module, Movable, Stateful):
                 `True`).
 
         Raises:
-            Error: If the projector cannot be allocated.
+            TensorError: If the projector cannot be allocated.
         """
         self.projector = None
         if use_projector:
@@ -230,7 +234,7 @@ struct ImageSSL[B: Backbone & Movable & Deinitable](Module, Movable, Stateful):
             )
         self.backbone = backbone^
 
-    def __call__(self, x: Tensor) raises -> ImageEmbedding:
+    def __call__(self, x: Tensor) raises TensorError -> ImageEmbedding:
         """Embeds images.
 
         Args:
@@ -241,7 +245,7 @@ struct ImageSSL[B: Backbone & Movable & Deinitable](Module, Movable, Stateful):
             is no projector.
 
         Raises:
-            Error: If the shape of `x` does not fit.
+            TensorError: If the shape of `x` does not fit.
         """
         var features = self.backbone(x)
         if case .some(projector) = self.projector:
@@ -259,7 +263,9 @@ struct ImageSSL[B: Backbone & Movable & Deinitable](Module, Movable, Stateful):
             out.extend(projector.parameters())
         return out^
 
-    def add_state(self, prefix: String, mut state: StateDict) raises:
+    def add_state(
+        self, prefix: String, mut state: StateDict
+    ) raises TensorError:
         """Adds the tensors under `backbone` and `projector`.
 
         Args:
@@ -267,7 +273,7 @@ struct ImageSSL[B: Backbone & Movable & Deinitable](Module, Movable, Stateful):
             state: The dictionary to add to.
 
         Raises:
-            Error: If a name is taken.
+            TensorError: If a name is taken.
         """
         state.add(join(prefix, "backbone"), self.backbone)
         if case .some(projector) = self.projector:

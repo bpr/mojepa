@@ -22,7 +22,7 @@ from std.os.path import exists
 from std.time import perf_counter_ns
 from std.utils.numerics import isfinite
 
-from minigrad import DT, Device, Tensor, autocast
+from minigrad import DT, Device, Tensor, TensorError, autocast
 from minigrad.nn import Linear, Module
 
 from .cifar10 import Cifar10, ViewBatch
@@ -121,7 +121,7 @@ struct ImageConfig(Copyable):
         self.device = Device.CPU
         self.out_dir = "runs/image_jepa"
 
-    def set(mut self, key: String, value: String) raises:
+    def set(mut self, key: String, value: String) raises TensorError:
         """Changes a setting by its name in eb_jepa's configuration.
 
         Args:
@@ -129,16 +129,18 @@ struct ImageConfig(Copyable):
             value: The value, as text.
 
         Raises:
-            Error: If there is no such setting, or the value does not fit.
+            TensorError: If there is no such setting, or the value does not fit.
         """
         match key:
             case "meta.seed":
-                self.seed = atol(value)
+                self.seed = _integer(key, value)
             case "data.batch_size":
                 self.batch_size = _positive(key, value)
             case "model.type":
                 if value not in ("resnet", "vit_s", "vit_b"):
-                    raise Error(t"{key}={value}: not resnet, vit_s, or vit_b")
+                    raise TensorError(
+                        .value, t"{key}={value}: not resnet, vit_s, or vit_b"
+                    )
                 self.model = value
             case "model.patch_size":
                 self.patch_size = _positive(key, value)
@@ -152,63 +154,85 @@ struct ImageConfig(Copyable):
                 self.proj_output_dim = _positive(key, value)
             case "loss.type":
                 if value not in ("vicreg", "bcs"):
-                    raise Error(t"{key}={value}: not vicreg or bcs")
+                    raise TensorError(
+                        .value, t"{key}={value}: not vicreg or bcs"
+                    )
                 self.loss = value
             case "loss.std_coeff":
-                self.std_coeff = atof(value)
+                self.std_coeff = _number(key, value)
             case "loss.cov_coeff":
-                self.cov_coeff = atof(value)
+                self.cov_coeff = _number(key, value)
             case "loss.lmbd":
-                self.lmbd = atof(value)
+                self.lmbd = _number(key, value)
             case "optim.epochs":
                 self.epochs = _positive(key, value)
             case "optim.lr":
-                self.lr = atof(value)
+                self.lr = _number(key, value)
             case "optim.probe_lr":
-                self.probe_lr = atof(value)
+                self.probe_lr = _number(key, value)
             case "optim.weight_decay":
-                self.weight_decay = atof(value)
+                self.weight_decay = _number(key, value)
             case "optim.warmup_epochs":
-                self.warmup_epochs = atol(value)
+                self.warmup_epochs = _integer(key, value)
             case "optim.warmup_start_lr":
-                self.warmup_start_lr = atof(value)
+                self.warmup_start_lr = _number(key, value)
             case "optim.min_lr":
-                self.min_lr = atof(value)
+                self.min_lr = _number(key, value)
             case "logging.log_every":
-                self.log_every = atol(value)
+                self.log_every = _integer(key, value)
             case "logging.save_every":
-                self.save_every = atol(value)
+                self.save_every = _integer(key, value)
             case "training.use_amp":
                 self.use_amp = _flag(key, value)
             case "training.dtype":
                 if value != "bfloat16":
-                    raise Error(
-                        t"{key}={value}: only bfloat16 (float16 would need the"
-                        t" loss scaled)"
+                    raise TensorError(
+                        .value,
+                        (
+                            t"{key}={value}: only bfloat16 (float16 would need"
+                            t" the loss scaled)"
+                        ),
                     )
             case "meta.device":
                 self.device = Device.named(value)
             case "meta.out_dir":
                 self.out_dir = value
             case _:
-                raise Error(t"no setting '{key}'")
+                raise TensorError(.value, t"no setting '{key}'")
 
 
-def _positive(key: String, value: String) raises -> Int:
-    var n = atol(value)
+def _integer(key: String, value: String) raises TensorError -> Int:
+    """`value` as an integer."""
+    try:
+        return atol(value)
+    except:
+        raise TensorError(.value, t"{key}={value}: not an integer")
+
+
+def _number(key: String, value: String) raises TensorError -> Float64:
+    """`value` as a floating-point number."""
+    try:
+        return atof(value)
+    except:
+        raise TensorError(.value, t"{key}={value}: not a number")
+
+
+def _positive(key: String, value: String) raises TensorError -> Int:
+    """`value` as an integer above 0."""
+    var n = _integer(key, value)
     if n < 1:
-        raise Error(t"{key}={value}: not positive")
+        raise TensorError(.value, t"{key}={value}: not positive")
     return n
 
 
-def _flag(key: String, value: String) raises -> Bool:
+def _flag(key: String, value: String) raises TensorError -> Bool:
     """`value` as a truth value."""
     if value != "true" and value != "false":
-        raise Error(t"{key}={value}: not true or false")
+        raise TensorError(.value, t"{key}={value}: not true or false")
     return value == "true"
 
 
-def _backbone(config: ImageConfig) raises -> AnyBackbone:
+def _backbone(config: ImageConfig) raises TensorError -> AnyBackbone:
     """The network that `config` names, with new weights."""
     match config.model:
         case "vit_s":
@@ -234,7 +258,7 @@ struct LinearProbe(Copyable, Module, Stateful):
         """
         self.classifier = Linear(features_dim, classes)
 
-    def __call__(self, features: Tensor) raises -> Tensor:
+    def __call__(self, features: Tensor) raises TensorError -> Tensor:
         """Scores the classes.
 
         Args:
@@ -245,7 +269,7 @@ struct LinearProbe(Copyable, Module, Stateful):
             The scores before the softmax, `(N, classes)`.
 
         Raises:
-            Error: If the shape of `features` does not fit.
+            TensorError: If the shape of `features` does not fit.
         """
         return self.classifier(features)
 
@@ -257,7 +281,9 @@ struct LinearProbe(Copyable, Module, Stateful):
         """
         return self.classifier.parameters()
 
-    def add_state(self, prefix: String, mut state: StateDict) raises:
+    def add_state(
+        self, prefix: String, mut state: StateDict
+    ) raises TensorError:
         """Adds the weight and the bias within `classifier`.
 
         Args:
@@ -265,7 +291,7 @@ struct LinearProbe(Copyable, Module, Stateful):
             state: The dictionary to add to.
 
         Raises:
-            Error: If a name is taken.
+            TensorError: If a name is taken.
         """
         state.add(join(prefix, "classifier"), self.classifier)
 
@@ -315,7 +341,7 @@ struct ImageTrainer(Movable):
     var _epoch: Tensor
     """The number of epochs finished: an `int64` scalar, to be saved."""
 
-    def __init__(out self, config: ImageConfig) raises:
+    def __init__(out self, config: ImageConfig) raises TensorError:
         """Draws the initial weights.
 
         This seeds minigrad's global generator.
@@ -324,7 +350,7 @@ struct ImageTrainer(Movable):
             config: The settings.
 
         Raises:
-            Error: If the settings do not fit together.
+            TensorError: If the settings do not fit together.
         """
         Tensor.manual_seed(config.seed)
         self.config = config.copy()
@@ -362,18 +388,18 @@ struct ImageTrainer(Movable):
         self.bcs = BCS(lmbd=config.lmbd)
         self._epoch = Tensor.from_list([0.0], [], DT.int64)
 
-    def epoch(self) raises -> Int:
+    def epoch(self) raises TensorError -> Int:
         """Counts the epochs finished.
 
         Returns:
             Their number, which is the index of the next one.
 
         Raises:
-            Error: If the count cannot be read.
+            TensorError: If the count cannot be read.
         """
         return Int(self._epoch.item())
 
-    def batches(self, data: Cifar10) raises -> List[List[Int]]:
+    def batches(self, data: Cifar10) raises TensorError -> List[List[Int]]:
         """Divides images into the batches of the next epoch.
 
         Args:
@@ -384,18 +410,20 @@ struct ImageTrainer(Movable):
             left over from the last full batch are in none.
 
         Raises:
-            Error: If there is no full batch.
+            TensorError: If there is no full batch.
         """
         var size = self.config.batch_size
         if len(data) < size:
-            raise Error(t"{len(data)} images for batches of {size}")
+            raise TensorError(
+                .shape, t"{len(data)} images for batches of {size}"
+            )
         var order = data.order(self.config.seed, self.epoch())
         var out = List[List[Int]]()
         for start in range(0, len(order) - size + 1, size):
             out.append(List(Span(order)[start : start + size]))
         return out^
 
-    def train_epoch(mut self, data: Cifar10) raises -> EpochMetrics:
+    def train_epoch(mut self, data: Cifar10) raises TensorError -> EpochMetrics:
         """Trains on every image once, in random order.
 
         As in eb_jepa, images left over from the last full batch are
@@ -410,7 +438,7 @@ struct ImageTrainer(Movable):
             The averages over the epoch.
 
         Raises:
-            Error: If there is no full batch, or the loss is no longer
+            TensorError: If there is no full batch, or the loss is no longer
                 finite.
         """
         var size = self.config.batch_size
@@ -438,8 +466,9 @@ struct ImageTrainer(Movable):
                 raise e^
             if not isfinite(values[0]):
                 Tensor.train(before)
-                raise Error(
-                    t"epoch {epoch}, step {step}: the loss is {values[0]}"
+                raise TensorError(
+                    .numeric,
+                    t"epoch {epoch}, step {step}: the loss is {values[0]}",
                 )
             if step == 0:
                 sums = List[Float64](length=len(values), fill=0.0)
@@ -471,7 +500,7 @@ struct ImageTrainer(Movable):
             regularization=[sums[i] / n for i in range(4, len(sums))],
         )
 
-    def _step(mut self, batch: ViewBatch) raises -> List[Tensor]:
+    def _step(mut self, batch: ViewBatch) raises TensorError -> List[Tensor]:
         """Trains on one batch. Returns the loss, the probe's loss, the
         number it got right, and the loss's terms, which a GPU may still be
         computing."""
@@ -508,7 +537,7 @@ struct ImageTrainer(Movable):
         self.optimizer.step(read)
         return read^
 
-    def evaluate(self, data: Cifar10) raises -> Evaluation:
+    def evaluate(self, data: Cifar10) raises TensorError -> Evaluation:
         """Classifies images as they are, with the model's running
         estimates.
 
@@ -519,10 +548,10 @@ struct ImageTrainer(Movable):
             The accuracy and the loss.
 
         Raises:
-            Error: If there are no images.
+            TensorError: If there are no images.
         """
         if len(data) == 0:
-            raise Error("evaluate: no images")
+            raise TensorError(.value, "evaluate: no images")
         var right = 0.0
         var loss = 0.0
         var batches = 0
@@ -547,7 +576,7 @@ struct ImageTrainer(Movable):
             loss=loss / Float64(batches),
         )
 
-    def state(self) raises -> StateDict:
+    def state(self) raises TensorError -> StateDict:
         """Collects all that changes during a run.
 
         Returns:
@@ -555,7 +584,7 @@ struct ImageTrainer(Movable):
             `epoch`.
 
         Raises:
-            Error: If two tensors have the same name.
+            TensorError: If two tensors have the same name.
         """
         var out = StateDict()
         out.add("model", self.model)
@@ -565,18 +594,18 @@ struct ImageTrainer(Movable):
         out.add("epoch", self._epoch)
         return out^
 
-    def save(self, path: String) raises:
+    def save(self, path: String) raises TensorError:
         """Writes a checkpoint.
 
         Args:
             path: The file, replaced if it exists.
 
         Raises:
-            Error: If it cannot be written.
+            TensorError: If it cannot be written.
         """
         self.state().save(path)
 
-    def resume(mut self, path: String) raises:
+    def resume(mut self, path: String) raises TensorError:
         """Continues from a checkpoint.
 
         With the same settings, training goes on exactly as if it had not
@@ -586,13 +615,13 @@ struct ImageTrainer(Movable):
             path: A file that `save()` wrote.
 
         Raises:
-            Error: If it cannot be read, or is of another model.
+            TensorError: If it cannot be read, or is of another model.
         """
         self.state().load(path)
         if self.epoch() > 0:
             self.schedule.step(self.optimizer, self.epoch() - 1)
 
-    def run(mut self, train: Cifar10, test: Cifar10) raises:
+    def run(mut self, train: Cifar10, test: Cifar10) raises TensorError:
         """Trains for the remaining epochs, evaluating and saving after
         each.
 
@@ -601,7 +630,7 @@ struct ImageTrainer(Movable):
             test: The images to evaluate on.
 
         Raises:
-            Error: If training fails or a file cannot be written.
+            TensorError: If training fails or a file cannot be written.
         """
         var dir = self.config.out_dir
         var logging = dir.byte_length() > 0
@@ -642,7 +671,7 @@ def _log(
     m: EpochMetrics,
     e: Evaluation,
     seconds: Float64,
-) raises:
+) raises TensorError:
     """Appends a line to the table at `path`."""
     var line = String()
     if not exists(path):

@@ -1,6 +1,6 @@
 """The predictor of eb_jepa's `video_jepa` (`mojepa.unet`)."""
 
-from minigrad import Tensor
+from minigrad import Tensor, TensorError
 from minigrad.nn import BatchNorm, Conv2d, Module, collect
 
 from .functional import interpolate_bilinear
@@ -47,7 +47,7 @@ struct ResUNet(Copyable, Module, Stateful):
 
     def __init__(
         out self, in_channels: Int, hidden: Int, out_channels: Int
-    ) raises:
+    ) raises TensorError:
         """Draws the weights as PyTorch does by default.
 
         Args:
@@ -57,7 +57,7 @@ struct ResUNet(Copyable, Module, Stateful):
             out_channels: The channels of the output.
 
         Raises:
-            Error: If the layers cannot be allocated.
+            TensorError: If the layers cannot be allocated.
         """
         var h = hidden
         self.conv1 = Conv2d(in_channels, h, 3, padding=1, bias=False)
@@ -74,7 +74,7 @@ struct ResUNet(Copyable, Module, Stateful):
         self.dec1 = BasicBlock(2 * h, h, plain=True)
         self.head = Conv2d(h, out_channels, 1)
 
-    def __call__(self, x: Tensor) raises -> Tensor:
+    def __call__(self, x: Tensor) raises TensorError -> Tensor:
         """Applies the network.
 
         Args:
@@ -84,7 +84,7 @@ struct ResUNet(Copyable, Module, Stateful):
             The output, `(N, out_channels, H, W)`.
 
         Raises:
-            Error: If the shape of `x` does not fit.
+            TensorError: If the shape of `x` does not fit.
         """
         var s1 = self.enc1(self.bn1(self.conv1(x)).relu())
         var s2 = self.enc2(s1)
@@ -112,7 +112,9 @@ struct ResUNet(Copyable, Module, Stateful):
         out.extend(self.head.parameters())
         return out^
 
-    def add_state(self, prefix: String, mut state: StateDict) raises:
+    def add_state(
+        self, prefix: String, mut state: StateDict
+    ) raises TensorError:
         """Adds the tensors under eb_jepa's names.
 
         Args:
@@ -120,7 +122,7 @@ struct ResUNet(Copyable, Module, Stateful):
             state: The dictionary to add to.
 
         Raises:
-            Error: If a name is taken.
+            TensorError: If a name is taken.
         """
         state.add(join(prefix, "conv1"), self.conv1)
         state.add(join(prefix, "bn1"), self.bn1)
@@ -137,7 +139,7 @@ struct ResUNet(Copyable, Module, Stateful):
         state.add(join(prefix, "head"), self.head)
 
 
-def _join(x: Tensor, skip: Tensor) raises -> Tensor:
+def _join(x: Tensor, skip: Tensor) raises TensorError -> Tensor:
     """The channels of `x`, resized if halving had to round, and then those
     of `skip`."""
     var s = skip.shape()

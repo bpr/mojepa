@@ -5,6 +5,7 @@ from std.math import sqrt
 from std.testing import TestSuite, assert_equal, assert_raises, assert_true
 
 from minigrad import Tensor, graph
+from minigrad.errors import TensorError
 from mojepa import ImageSSL, ResNet18, StateDict, VICRegLoss, eval_mode
 from mojepa.optim import LARS, ParamGroup
 from fixtures import Case, check_state, near, prepare
@@ -143,7 +144,7 @@ def test_training() raises:
 
 
 def test_errors() raises:
-    with assert_raises(contains="conv of input"):
+    with assert_raises(check=lambda (e: TensorError): e.kind == .shape):
         _ = ResNet18(width=2)(Tensor.ones(1, 1, 8, 8))
 
 

@@ -1,9 +1,11 @@
 """Measures of how good predictions are (`mojepa.metrics`)."""
 
+from minigrad.errors import TensorError
+
 
 def average_precision(
     scores: List[Float64], truth: List[Bool]
-) raises -> Float64:
+) raises TensorError -> Float64:
     """Computes the area under the precision-recall curve, as a sum.
 
     Every distinct score is a threshold. From the highest down, each
@@ -20,16 +22,18 @@ def average_precision(
         every negative one, and 0 if there are no positive ones.
 
     Raises:
-        Error: If the lengths differ, or a score is NaN.
+        TensorError: If the lengths differ, or a score is NaN.
     """
     var n = len(scores)
     if len(truth) != n:
-        raise Error(t"average_precision: {n} scores for {len(truth)} samples")
+        raise TensorError(
+            .shape, t"average_precision: {n} scores for {len(truth)} samples"
+        )
     var positives = 0
     var order = List[Int](capacity=n)
     for i in range(n):
         if scores[i] != scores[i]:
-            raise Error(t"average_precision: score {i} is NaN")
+            raise TensorError(.value, t"average_precision: score {i} is NaN")
         positives += Int(truth[i])
         order.append(i)
     sort(order, lambda (a: Int, b: Int) {imm} -> Bool: scores[a] > scores[b])

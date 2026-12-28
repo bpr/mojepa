@@ -22,7 +22,7 @@ itself, and where its digits are.
 
 from std.os import abort
 
-from minigrad import Tensor
+from minigrad import Tensor, TensorError
 from minigrad.nn import BatchNorm, Conv2d, Linear, Module, collect
 
 from .functional import adaptive_avg_pool2d, mse_loss, per_frame
@@ -49,18 +49,18 @@ struct MLPProjector(Copyable, Module, Stateful):
     var norms: List[BatchNorm]
     """The normalization after each but the last."""
 
-    def __init__(out self, sizes: List[Int]) raises:
+    def __init__(out self, sizes: List[Int]) raises TensorError:
         """Draws the weights and biases as PyTorch does.
 
         Args:
             sizes: The size of the input, then of each layer's output.
 
         Raises:
-            Error: If there are fewer than 2 sizes.
+            TensorError: If there are fewer than 2 sizes.
         """
         var n = len(sizes)
         if n < 2:
-            raise Error(t"MLPProjector: {n} sizes")
+            raise TensorError(.value, t"MLPProjector: {n} sizes")
         self.linears = List[Linear](capacity=n - 1)
         self.norms = List[BatchNorm](capacity=n - 2)
         for i in range(n - 2):
@@ -68,7 +68,7 @@ struct MLPProjector(Copyable, Module, Stateful):
             self.norms.append(BatchNorm(sizes[i + 1]))
         self.linears.append(Linear(sizes[n - 2], sizes[n - 1], bias=False))
 
-    def __call__(self, x: Tensor) raises -> Tensor:
+    def __call__(self, x: Tensor) raises TensorError -> Tensor:
         """Applies the layers.
 
         Args:
@@ -78,7 +78,7 @@ struct MLPProjector(Copyable, Module, Stateful):
             The output, `(N, C)`, where `C` is the last size.
 
         Raises:
-            Error: If the shape of `x` does not fit.
+            TensorError: If the shape of `x` does not fit.
         """
         var h = x
         for i in range(len(self.norms)):
@@ -98,7 +98,9 @@ struct MLPProjector(Copyable, Module, Stateful):
         out.extend(self.linears[len(self.norms)].parameters())
         return out^
 
-    def add_state(self, prefix: String, mut state: StateDict) raises:
+    def add_state(
+        self, prefix: String, mut state: StateDict
+    ) raises TensorError:
         """Adds the tensors under eb_jepa's names: by position within
         `net`, counting the rectifiers.
 
@@ -107,7 +109,7 @@ struct MLPProjector(Copyable, Module, Stateful):
             state: The dictionary to add to.
 
         Raises:
-            Error: If a name is taken.
+            TensorError: If a name is taken.
         """
         for i in range(len(self.linears)):
             var name = String(t"net.{3 * i}")
@@ -150,7 +152,7 @@ struct VideoJEPA(Copyable, Module, Stateful):
         features: Int = 16,
         predictor_hidden: Int = 32,
         in_channels: Int = 1,
-    ) raises:
+    ) raises TensorError:
         """Draws the weights as PyTorch does by default.
 
         Args:
@@ -162,13 +164,13 @@ struct VideoJEPA(Copyable, Module, Stateful):
             in_channels: The channels of a frame (defaults to 1).
 
         Raises:
-            Error: If the layers cannot be allocated.
+            TensorError: If the layers cannot be allocated.
         """
         self.encoder = ResNet5(in_channels, hidden, features)
         self.predictor = ResUNet(CONTEXT * features, predictor_hidden, features)
         self.projector = MLPProjector([features, 4 * features, 4 * features])
 
-    def encode(self, video: Tensor) raises -> Tensor:
+    def encode(self, video: Tensor) raises TensorError -> Tensor:
         """Represents every frame.
 
         Args:
@@ -178,13 +180,16 @@ struct VideoJEPA(Copyable, Module, Stateful):
             The representations, `(B, features, T, H, W)`.
 
         Raises:
-            Error: If the shape of `video` does not fit.
+            TensorError: If the shape of `video` does not fit.
         """
         return per_frame(
-            lambda (x: Tensor) raises {imm} -> Tensor: self.encoder(x), video
+            lambda (x: Tensor) raises TensorError {imm} -> Tensor: self.encoder(
+                x
+            ),
+            video,
         )
 
-    def predict(self, states: Tensor) raises -> Tensor:
+    def predict(self, states: Tensor) raises TensorError -> Tensor:
         """Predicts the representation after each two consecutive ones.
 
         Args:
@@ -196,19 +201,26 @@ struct VideoJEPA(Copyable, Module, Stateful):
             not in `states`.
 
         Raises:
-            Error: If there are fewer than 2 frames.
+            TensorError: If there are fewer than 2 frames.
         """
         var t = states.shape()[2]
         if t < CONTEXT:
-            raise Error(t"VideoJEPA: a prediction from {t} frames")
+            raise TensorError(
+                .value, t"VideoJEPA: a prediction from {t} frames"
+            )
         var pairs = Tensor.cat(
             [states.slice(2, 0, t - 1), states.slice(2, 1, t)], 1
         )
         return per_frame(
-            lambda (x: Tensor) raises {imm} -> Tensor: self.predictor(x), pairs
+            lambda (x: Tensor) raises TensorError {
+                imm
+            } -> Tensor: self.predictor(x),
+            pairs,
         )
 
-    def unroll(self, states: Tensor, steps: Int) raises -> List[Tensor]:
+    def unroll(
+        self, states: Tensor, steps: Int
+    ) raises TensorError -> List[Tensor]:
         """Predicts further and further ahead, for all frames at once.
 
         The first step predicts each frame from the two before it. Each
@@ -227,11 +239,13 @@ struct VideoJEPA(Copyable, Module, Stateful):
             `(B, features, T - 2, H, W)`.
 
         Raises:
-            Error: If `T` is less than 3.
+            TensorError: If `T` is less than 3.
         """
         var t = states.shape()[2]
         if t <= CONTEXT:
-            raise Error(t"VideoJEPA: {t} frames leave none to predict")
+            raise TensorError(
+                .value, t"VideoJEPA: {t} frames leave none to predict"
+            )
         var out = List[Tensor](capacity=steps)
         var before = states
         for _ in range(steps):
@@ -240,7 +254,9 @@ struct VideoJEPA(Copyable, Module, Stateful):
             before = _with_context(states, predicted)
         return out^
 
-    def loss(self, video: Tensor, steps: Int, vc: VCLoss) raises -> VideoTerms:
+    def loss(
+        self, video: Tensor, steps: Int, vc: VCLoss
+    ) raises TensorError -> VideoTerms:
         """Computes the training loss.
 
         Args:
@@ -253,11 +269,11 @@ struct VideoJEPA(Copyable, Module, Stateful):
             The loss and its terms.
 
         Raises:
-            Error: If the shape of `video` does not fit, or `steps` is not
+            TensorError: If the shape of `video` does not fit, or `steps` is not
                 positive.
         """
         if steps < 1:
-            raise Error(t"VideoJEPA: {steps} steps")
+            raise TensorError(.value, t"VideoJEPA: {steps} steps")
         var states = self.encode(video)
         var spread = vc(self._project(states))
         var prediction: Optional[Tensor] = None
@@ -279,7 +295,7 @@ struct VideoJEPA(Copyable, Module, Stateful):
             spread.loss + mean, mean, spread.variance, spread.covariance
         )
 
-    def _project(self, states: Tensor) raises -> Tensor:
+    def _project(self, states: Tensor) raises TensorError -> Tensor:
         """Projects the representation of every pixel of every frame."""
         return self.projector(rearrange(states, "b c t h w -> (b t h w) c"))
 
@@ -291,7 +307,9 @@ struct VideoJEPA(Copyable, Module, Stateful):
         """
         return collect(self.encoder, self.predictor, self.projector)
 
-    def add_state(self, prefix: String, mut state: StateDict) raises:
+    def add_state(
+        self, prefix: String, mut state: StateDict
+    ) raises TensorError:
         """Adds the tensors under eb_jepa's names.
 
         eb_jepa's checkpoints have the encoder and the projector twice,
@@ -303,7 +321,7 @@ struct VideoJEPA(Copyable, Module, Stateful):
             state: The dictionary to add to.
 
         Raises:
-            Error: If a name is taken.
+            TensorError: If a name is taken.
         """
         state.add(join(prefix, "encoder"), self.encoder)
         state.add(join(prefix, "predictor.predictor"), self.predictor)
@@ -320,7 +338,7 @@ struct ImageDecoder(Copyable, Module, Stateful):
 
     def __init__(
         out self, features: Int, out_channels: Int = 1, hidden: Int = 16
-    ) raises:
+    ) raises TensorError:
         """Draws weights from a narrow normal distribution, with biases of
         0, as eb_jepa does.
 
@@ -330,14 +348,14 @@ struct ImageDecoder(Copyable, Module, Stateful):
             hidden: The channels between the convolutions (defaults to 16).
 
         Raises:
-            Error: If the layers cannot be allocated.
+            TensorError: If the layers cannot be allocated.
         """
         self.conv1 = Conv2d(features, hidden, 3, padding=1)
         self.conv2 = Conv2d(hidden, out_channels, 3, padding=1)
         init_weights(self.conv1)
         init_weights(self.conv2)
 
-    def __call__(self, states: Tensor) raises -> Tensor:
+    def __call__(self, states: Tensor) raises TensorError -> Tensor:
         """Reconstructs every frame.
 
         Args:
@@ -348,10 +366,10 @@ struct ImageDecoder(Copyable, Module, Stateful):
             The frames, `(B, out_channels, T, H, W)`.
 
         Raises:
-            Error: If the shape of `states` does not fit.
+            TensorError: If the shape of `states` does not fit.
         """
         return per_frame(
-            lambda (x: Tensor) raises {imm} -> Tensor: self.conv2(
+            lambda (x: Tensor) raises TensorError {imm} -> Tensor: self.conv2(
                 self.conv1(x).relu()
             ),
             states,
@@ -365,7 +383,9 @@ struct ImageDecoder(Copyable, Module, Stateful):
         """
         return collect(self.conv1, self.conv2)
 
-    def add_state(self, prefix: String, mut state: StateDict) raises:
+    def add_state(
+        self, prefix: String, mut state: StateDict
+    ) raises TensorError:
         """Adds the tensors under eb_jepa's names.
 
         Args:
@@ -373,7 +393,7 @@ struct ImageDecoder(Copyable, Module, Stateful):
             state: The dictionary to add to.
 
         Raises:
-            Error: If a name is taken.
+            TensorError: If a name is taken.
         """
         state.add(join(prefix, "net.0"), self.conv1)
         state.add(join(prefix, "net.2"), self.conv2)
@@ -397,7 +417,7 @@ struct DetHead(Copyable, Module, Stateful):
     var bias2: Tensor
     """The second bias, `(1)`."""
 
-    def __init__(out self, features: Int, hidden: Int) raises:
+    def __init__(out self, features: Int, hidden: Int) raises TensorError:
         """Draws weights from a narrow normal distribution, with biases of
         0, as eb_jepa does.
 
@@ -406,14 +426,14 @@ struct DetHead(Copyable, Module, Stateful):
             hidden: The channels between the convolutions.
 
         Raises:
-            Error: If the tensors cannot be allocated.
+            TensorError: If the tensors cannot be allocated.
         """
         self.weight1 = trunc_normal([hidden, features, 1, 3, 3], 0.02)
         self.bias1 = Tensor.zeros(hidden).contiguous().realize()
         self.weight2 = trunc_normal([1, hidden, 1, 3, 3], 0.02)
         self.bias2 = Tensor.zeros(1).contiguous().realize()
 
-    def logits(self, states: Tensor) raises -> Tensor:
+    def logits(self, states: Tensor) raises TensorError -> Tensor:
         """Scores every cell of every frame.
 
         Args:
@@ -424,17 +444,17 @@ struct DetHead(Copyable, Module, Stateful):
             The scores before the sigmoid, `(B, T, 8, 8)`.
 
         Raises:
-            Error: If the shape of `states` does not fit.
+            TensorError: If the shape of `states` does not fit.
         """
 
-        def score(x: Tensor) raises {imm} -> Tensor:
+        def score(x: Tensor) raises TensorError {imm} -> Tensor:
             var h = adaptive_avg_pool2d(x, MAP_SIDE, MAP_SIDE)
             h = _conv(h, self.weight1, self.bias1).relu()
             return _conv(h, self.weight2, self.bias2)
 
         return per_frame(score, states).squeeze(1)
 
-    def __call__(self, states: Tensor) raises -> Tensor:
+    def __call__(self, states: Tensor) raises TensorError -> Tensor:
         """Computes the probability of a digit in each cell.
 
         Args:
@@ -444,7 +464,7 @@ struct DetHead(Copyable, Module, Stateful):
             The probabilities, `(B, T, 8, 8)`.
 
         Raises:
-            Error: If the shape of `states` does not fit.
+            TensorError: If the shape of `states` does not fit.
         """
         return self.logits(states).sigmoid()
 
@@ -456,7 +476,9 @@ struct DetHead(Copyable, Module, Stateful):
         """
         return [self.weight1, self.bias1, self.weight2, self.bias2]
 
-    def add_state(self, prefix: String, mut state: StateDict) raises:
+    def add_state(
+        self, prefix: String, mut state: StateDict
+    ) raises TensorError:
         """Adds the tensors under eb_jepa's names.
 
         Args:
@@ -464,7 +486,7 @@ struct DetHead(Copyable, Module, Stateful):
             state: The dictionary to add to.
 
         Raises:
-            Error: If a name is taken.
+            TensorError: If a name is taken.
         """
         state.add(join(prefix, "head.0.0.weight"), self.weight1)
         state.add(join(prefix, "head.0.0.bias"), self.bias1)
@@ -472,11 +494,13 @@ struct DetHead(Copyable, Module, Stateful):
         state.add(join(prefix, "head.0.2.bias"), self.bias2)
 
 
-def _with_context(states: Tensor, predicted: Tensor) raises -> Tensor:
+def _with_context(
+    states: Tensor, predicted: Tensor
+) raises TensorError -> Tensor:
     """The predictions, after the true frames they started from."""
     return Tensor.cat([states.slice(2, 0, CONTEXT), predicted], 2)
 
 
-def _conv(x: Tensor, weight: Tensor, bias: Tensor) raises -> Tensor:
+def _conv(x: Tensor, weight: Tensor, bias: Tensor) raises TensorError -> Tensor:
     """Convolves images with 3-dimensional filters 1 frame deep."""
     return x.conv2d(weight.squeeze(2), bias, padding=1)

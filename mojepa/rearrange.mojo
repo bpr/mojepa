@@ -4,12 +4,12 @@
 dimensions, and then says how the output is made of them.
 """
 
-from minigrad import Tensor
+from minigrad import Tensor, TensorError
 
 
 def rearrange(
     x: Tensor, pattern: String, sizes: Dict[String, Int] = {}
-) raises -> Tensor:
+) raises TensorError -> Tensor:
     """Permutes, splits, and merges dimensions as a pattern says.
 
     The two sides of the pattern hold the same names, once each. A group
@@ -26,7 +26,7 @@ def rearrange(
         The rearranged tensor.
 
     Raises:
-        Error: If the pattern is malformed or does not fit the shape of
+        TensorError: If the pattern is malformed or does not fit the shape of
             `x`. Einops' `...` is not supported.
 
     Examples:
@@ -38,12 +38,16 @@ def rearrange(
     """
     var sides = pattern.split("->")
     if len(sides) != 2:
-        raise Error(t"rearrange: '{pattern}' does not have one '->'")
+        raise TensorError(
+            .value, t"rearrange: '{pattern}' does not have one '->'"
+        )
     var left = _parse(String(sides[0]))
     var right = _parse(String(sides[1]))
     var shape = x.shape()
     if len(left) != len(shape):
-        raise Error(t"rearrange: '{pattern}' for a tensor of shape {shape}")
+        raise TensorError(
+            .shape, t"rearrange: '{pattern}' for a tensor of shape {shape}"
+        )
 
     # Every name on the left, with its position and its size.
     var position = Dict[String, Int]()
@@ -53,12 +57,14 @@ def rearrange(
         var unknown = -1
         for name in left[d]:
             if name in position:
-                raise Error(t"rearrange: '{name}' twice in '{pattern}'")
+                raise TensorError(
+                    .value, t"rearrange: '{name}' twice in '{pattern}'"
+                )
             position[name] = len(split)
             var size = sizes.get(name, -1)
             if size < 0 and unknown >= 0:
-                raise Error(
-                    t"rearrange: '{pattern}' needs the size of '{name}'"
+                raise TensorError(
+                    .value, t"rearrange: '{pattern}' needs the size of '{name}'"
                 )
             if size < 0:
                 unknown = len(split)
@@ -68,13 +74,18 @@ def rearrange(
         if unknown >= 0 and known > 0 and shape[d] % known == 0:
             split[unknown] = shape[d] // known
         elif unknown >= 0 or known != shape[d]:
-            raise Error(
-                t"rearrange: '{pattern}' splits dimension {d}, of size"
-                t" {shape[d]}, by {known}"
+            raise TensorError(
+                .shape,
+                (
+                    t"rearrange: '{pattern}' splits dimension {d}, of size"
+                    t" {shape[d]}, by {known}"
+                ),
             )
     for name in sizes:
         if name not in position:
-            raise Error(t"rearrange: no '{name}' on the left of '{pattern}'")
+            raise TensorError(
+                .value, t"rearrange: no '{name}' on the left of '{pattern}'"
+            )
 
     var order = List[Int]()
     var merged = List[Int]()
@@ -83,19 +94,22 @@ def rearrange(
         for name in group:
             var p = position.get(name, -1)
             if p < 0 or p in order:
-                raise Error(
-                    t"rearrange: '{name}' is not once on each side of"
-                    t" '{pattern}'"
+                raise TensorError(
+                    .value,
+                    (
+                        t"rearrange: '{name}' is not once on each side of"
+                        t" '{pattern}'"
+                    ),
                 )
             order.append(p)
             size *= split[p]
         merged.append(size)
     if len(order) != len(split):
-        raise Error(t"rearrange: '{pattern}' drops a dimension")
+        raise TensorError(.value, t"rearrange: '{pattern}' drops a dimension")
     return x.reshape(split).permute(order).reshape(merged)
 
 
-def _parse(side: String) raises -> List[List[String]]:
+def _parse(side: String) raises TensorError -> List[List[String]]:
     """The dimensions of one side of a pattern, each a list of names (none
     for `1`)."""
     var out = List[List[String]]()
@@ -106,7 +120,9 @@ def _parse(side: String) raises -> List[List[String]]:
         var token = String(piece)
         if token == "(" or token == ")":
             if inside == (token == "("):
-                raise Error(t"rearrange: unbalanced parentheses in '{side}'")
+                raise TensorError(
+                    .value, t"rearrange: unbalanced parentheses in '{side}'"
+                )
             if inside:
                 out.append(group^)
                 group = List[String]()
@@ -115,11 +131,13 @@ def _parse(side: String) raises -> List[List[String]]:
             if not inside:
                 out.append(List[String]())
         elif "." in token:
-            raise Error("rearrange: '...' is not supported")
+            raise TensorError(.value, "rearrange: '...' is not supported")
         elif inside:
             group.append(token)
         else:
             out.append([token])
     if inside:
-        raise Error(t"rearrange: unbalanced parentheses in '{side}'")
+        raise TensorError(
+            .value, t"rearrange: unbalanced parentheses in '{side}'"
+        )
     return out^

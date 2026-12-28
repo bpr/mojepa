@@ -19,7 +19,7 @@ gives representations the shape of videos, `(B, D, T, 1, 1)`; here they are
 
 from std.math import ceildiv
 
-from minigrad import Tensor
+from minigrad import Tensor, TensorError
 from minigrad.nn import Conv2d, LayerNorm, Linear, Module, collect
 
 from .functional import max_pool2d, mse_loss
@@ -47,7 +47,7 @@ struct ImpalaBlock(Copyable, Module, Stateful):
         self.conv1 = Conv2d(channels, channels, 3, padding=1)
         self.conv2 = Conv2d(channels, channels, 3, padding=1)
 
-    def __call__(self, x: Tensor) raises -> Tensor:
+    def __call__(self, x: Tensor) raises TensorError -> Tensor:
         """Applies the block.
 
         Args:
@@ -57,7 +57,7 @@ struct ImpalaBlock(Copyable, Module, Stateful):
             The output, of the same shape.
 
         Raises:
-            Error: If the shape of `x` does not fit.
+            TensorError: If the shape of `x` does not fit.
         """
         return (self.conv2(self.conv1(x).relu()) + x).relu()
 
@@ -69,7 +69,9 @@ struct ImpalaBlock(Copyable, Module, Stateful):
         """
         return collect(self.conv1, self.conv2)
 
-    def add_state(self, prefix: String, mut state: StateDict) raises:
+    def add_state(
+        self, prefix: String, mut state: StateDict
+    ) raises TensorError:
         """Adds the tensors under eb_jepa's names.
 
         Args:
@@ -77,7 +79,7 @@ struct ImpalaBlock(Copyable, Module, Stateful):
             state: The dictionary to add to.
 
         Raises:
-            Error: If a name is taken.
+            TensorError: If a name is taken.
         """
         state.add(join(prefix, "conv1"), self.conv1)
         state.add(join(prefix, "conv2"), self.conv2)
@@ -102,7 +104,7 @@ struct ImpalaStack(Copyable, Module, Stateful):
         self.initial_conv = Conv2d(in_channels, channels, 3, padding=1)
         self.blocks = [ImpalaBlock(channels), ImpalaBlock(channels)]
 
-    def __call__(self, x: Tensor) raises -> Tensor:
+    def __call__(self, x: Tensor) raises TensorError -> Tensor:
         """Applies the layers.
 
         Args:
@@ -112,7 +114,7 @@ struct ImpalaStack(Copyable, Module, Stateful):
             The output, `(N, channels, ceil(H / 2), ceil(W / 2))`.
 
         Raises:
-            Error: If the shape of `x` does not fit.
+            TensorError: If the shape of `x` does not fit.
         """
         var h = max_pool2d(self.initial_conv(x), 3, stride=2, padding=1)
         for block in self.blocks:
@@ -130,7 +132,9 @@ struct ImpalaStack(Copyable, Module, Stateful):
             out.extend(block.parameters())
         return out^
 
-    def add_state(self, prefix: String, mut state: StateDict) raises:
+    def add_state(
+        self, prefix: String, mut state: StateDict
+    ) raises TensorError:
         """Adds the tensors under eb_jepa's names.
 
         Args:
@@ -138,7 +142,7 @@ struct ImpalaStack(Copyable, Module, Stateful):
             state: The dictionary to add to.
 
         Raises:
-            Error: If a name is taken.
+            TensorError: If a name is taken.
         """
         state.add(join(prefix, "initial_conv"), self.initial_conv)
         for i in range(len(self.blocks)):
@@ -164,7 +168,7 @@ struct ImpalaEncoder(Copyable, Module, Stateful):
         features: Int,
         *,
         side: Int,
-    ) raises:
+    ) raises TensorError:
         """Draws the weights as PyTorch does by default.
 
         Args:
@@ -174,10 +178,10 @@ struct ImpalaEncoder(Copyable, Module, Stateful):
             side: The height and the width of an image.
 
         Raises:
-            Error: If there are no stacks.
+            TensorError: If there are no stacks.
         """
         if len(channels) == 0:
-            raise Error("ImpalaEncoder: no stacks")
+            raise TensorError(.value, "ImpalaEncoder: no stacks")
         self.stacks = List[ImpalaStack](capacity=len(channels))
         var before = in_channels
         var size = side
@@ -188,7 +192,7 @@ struct ImpalaEncoder(Copyable, Module, Stateful):
         self.mlp = Linear(before * size * size, features)
         self.final_ln = LayerNorm(features)
 
-    def __call__(self, x: Tensor) raises -> Tensor:
+    def __call__(self, x: Tensor) raises TensorError -> Tensor:
         """Represents images.
 
         Args:
@@ -198,7 +202,7 @@ struct ImpalaEncoder(Copyable, Module, Stateful):
             The representations, `(N, features)`.
 
         Raises:
-            Error: If the shape of `x` does not fit.
+            TensorError: If the shape of `x` does not fit.
         """
         var h = x
         for stack in self.stacks:
@@ -218,7 +222,9 @@ struct ImpalaEncoder(Copyable, Module, Stateful):
         out.extend(self.final_ln.parameters())
         return out^
 
-    def add_state(self, prefix: String, mut state: StateDict) raises:
+    def add_state(
+        self, prefix: String, mut state: StateDict
+    ) raises TensorError:
         """Adds the tensors under eb_jepa's names.
 
         Args:
@@ -226,7 +232,7 @@ struct ImpalaEncoder(Copyable, Module, Stateful):
             state: The dictionary to add to.
 
         Raises:
-            Error: If a name is taken.
+            TensorError: If a name is taken.
         """
         for i in range(len(self.stacks)):
             var name = String(t"stack_blocks.{i}")
@@ -246,7 +252,9 @@ struct InverseDynamics(Copyable, Module, Stateful):
     var linear3: Linear
     """The last layer."""
 
-    def __init__(out self, features: Int, hidden: Int, actions: Int) raises:
+    def __init__(
+        out self, features: Int, hidden: Int, actions: Int
+    ) raises TensorError:
         """Draws weights from a narrow normal distribution, with biases of
         0, as eb_jepa does.
 
@@ -256,7 +264,7 @@ struct InverseDynamics(Copyable, Module, Stateful):
             actions: The size of an action.
 
         Raises:
-            Error: If the layers cannot be allocated.
+            TensorError: If the layers cannot be allocated.
         """
         self.linear1 = Linear(2 * features, hidden)
         self.linear2 = Linear(hidden, hidden)
@@ -265,7 +273,9 @@ struct InverseDynamics(Copyable, Module, Stateful):
         init_weights(self.linear2)
         init_weights(self.linear3)
 
-    def __call__(self, before: Tensor, after: Tensor) raises -> Tensor:
+    def __call__(
+        self, before: Tensor, after: Tensor
+    ) raises TensorError -> Tensor:
         """Finds the actions.
 
         Args:
@@ -276,7 +286,7 @@ struct InverseDynamics(Copyable, Module, Stateful):
             The actions, `(..., actions)`.
 
         Raises:
-            Error: If the shapes do not fit.
+            TensorError: If the shapes do not fit.
         """
         var both = Tensor.cat([before, after], before.ndim() - 1)
         return self.linear3(self.linear2(self.linear1(both).relu()).relu())
@@ -289,7 +299,9 @@ struct InverseDynamics(Copyable, Module, Stateful):
         """
         return collect(self.linear1, self.linear2, self.linear3)
 
-    def add_state(self, prefix: String, mut state: StateDict) raises:
+    def add_state(
+        self, prefix: String, mut state: StateDict
+    ) raises TensorError:
         """Adds the tensors under eb_jepa's names.
 
         Args:
@@ -297,7 +309,7 @@ struct InverseDynamics(Copyable, Module, Stateful):
             state: The dictionary to add to.
 
         Raises:
-            Error: If a name is taken.
+            TensorError: If a name is taken.
         """
         state.add(join(prefix, "model.0"), self.linear1)
         state.add(join(prefix, "model.2"), self.linear2)
@@ -376,7 +388,7 @@ struct ActionJEPA(Copyable, Module, Stateful):
         actions: Int = 2,
         inverse_hidden: Int = 256,
         project: Bool = False,
-    ) raises:
+    ) raises TensorError:
         """Draws the weights as eb_jepa does.
 
         Args:
@@ -391,7 +403,7 @@ struct ActionJEPA(Copyable, Module, Stateful):
                 layers have four times as many features.
 
         Raises:
-            Error: If the layers cannot be allocated.
+            TensorError: If the layers cannot be allocated.
         """
         self.encoder = ImpalaEncoder(in_channels, channels, features, side=side)
         self.rnn = GRU(actions, features)
@@ -402,7 +414,7 @@ struct ActionJEPA(Copyable, Module, Stateful):
                 [features, 4 * features, 4 * features]
             )
 
-    def encode(self, video: Tensor) raises -> Tensor:
+    def encode(self, video: Tensor) raises TensorError -> Tensor:
         """Represents every observation.
 
         Args:
@@ -412,12 +424,14 @@ struct ActionJEPA(Copyable, Module, Stateful):
             The representations, `(B, T, features)`.
 
         Raises:
-            Error: If the shape of `video` does not fit.
+            TensorError: If the shape of `video` does not fit.
         """
         var frames = self.encoder(rearrange(video, "b c t h w -> (b t) c h w"))
         return rearrange(frames, "(b t) d -> b t d", {"b": video.shape()[0]})
 
-    def predict(self, state: Tensor, action: Tensor) raises -> Tensor:
+    def predict(
+        self, state: Tensor, action: Tensor
+    ) raises TensorError -> Tensor:
         """Predicts the representation after an action.
 
         Args:
@@ -428,11 +442,13 @@ struct ActionJEPA(Copyable, Module, Stateful):
             The predictions, `(B, features)`.
 
         Raises:
-            Error: If the shapes do not fit.
+            TensorError: If the shapes do not fit.
         """
         return self.encoder.final_ln(self.rnn.step(action, state))
 
-    def unroll(self, state: Tensor, actions: Tensor) raises -> Tensor:
+    def unroll(
+        self, state: Tensor, actions: Tensor
+    ) raises TensorError -> Tensor:
         """Predicts the representation after each action of a sequence, from
         the prediction before it.
 
@@ -446,7 +462,7 @@ struct ActionJEPA(Copyable, Module, Stateful):
             not begin with `state`.
 
         Raises:
-            Error: If the shapes do not fit, or `T` is 0.
+            TensorError: If the shapes do not fit, or `T` is 0.
         """
         var out = List[Tensor]()
         var h = state
@@ -457,7 +473,7 @@ struct ActionJEPA(Copyable, Module, Stateful):
 
     def loss(
         self, video: Tensor, actions: Tensor, steps: Int, weights: ActionLoss
-    ) raises -> ActionTerms:
+    ) raises TensorError -> ActionTerms:
         """Computes the training loss.
 
         Args:
@@ -473,12 +489,14 @@ struct ActionJEPA(Copyable, Module, Stateful):
             The loss and its terms.
 
         Raises:
-            Error: If the shapes do not fit, or `steps` is not from 1 to
+            TensorError: If the shapes do not fit, or `steps` is not from 1 to
                 `T - 1`.
         """
         var t = video.shape()[2]
         if not 1 <= steps < t:
-            raise Error(t"ActionJEPA: {steps} steps in {t} observations")
+            raise TensorError(
+                .index, t"ActionJEPA: {steps} steps in {t} observations"
+            )
         var states = self.encode(video)
         var before = states.slice(1, 0, t - 1)
         var after = states.slice(1, 1, t)
@@ -537,7 +555,9 @@ struct ActionJEPA(Copyable, Module, Stateful):
             out.extend(projector.parameters())
         return out^
 
-    def add_state(self, prefix: String, mut state: StateDict) raises:
+    def add_state(
+        self, prefix: String, mut state: StateDict
+    ) raises TensorError:
         """Adds the tensors under eb_jepa's names.
 
         eb_jepa's checkpoints have `encoder.final_ln` twice, the second
@@ -548,7 +568,7 @@ struct ActionJEPA(Copyable, Module, Stateful):
             state: The dictionary to add to.
 
         Raises:
-            Error: If a name is taken.
+            TensorError: If a name is taken.
         """
         state.add(join(prefix, "encoder"), self.encoder)
         state.add(join(prefix, "predictor.rnn"), self.rnn)
@@ -576,7 +596,7 @@ struct PositionHead(Copyable, Module, Stateful):
         self.linear1 = Linear(features, hidden)
         self.linear2 = Linear(hidden, 2)
 
-    def __call__(self, states: Tensor) raises -> Tensor:
+    def __call__(self, states: Tensor) raises TensorError -> Tensor:
         """Finds the positions.
 
         Args:
@@ -587,7 +607,7 @@ struct PositionHead(Copyable, Module, Stateful):
             The positions, `(..., 2)`, normalized as `Normalizer` does.
 
         Raises:
-            Error: If the shape of `states` does not fit.
+            TensorError: If the shape of `states` does not fit.
         """
         return self.linear2(self.linear1(states).relu())
 
@@ -599,7 +619,9 @@ struct PositionHead(Copyable, Module, Stateful):
         """
         return collect(self.linear1, self.linear2)
 
-    def add_state(self, prefix: String, mut state: StateDict) raises:
+    def add_state(
+        self, prefix: String, mut state: StateDict
+    ) raises TensorError:
         """Adds the tensors under eb_jepa's names.
 
         Args:
@@ -607,7 +629,7 @@ struct PositionHead(Copyable, Module, Stateful):
             state: The dictionary to add to.
 
         Raises:
-            Error: If a name is taken.
+            TensorError: If a name is taken.
         """
         state.add(join(prefix, "mlp.0"), self.linear1)
         state.add(join(prefix, "mlp.2"), self.linear2)

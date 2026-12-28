@@ -8,14 +8,14 @@ differentiates it. Names, argument meanings, and results follow
 from std.math import ceildiv, floor, pi, sqrt
 from std.utils.numerics import inf
 
-from minigrad import Tensor
+from minigrad import Tensor, TensorError
 
 from .rearrange import rearrange
 
 # ---- activations
 
 
-def erf(x: Tensor) raises -> Tensor:
+def erf(x: Tensor) raises TensorError -> Tensor:
     """Computes the error function elementwise.
 
     The approximation is Abramowitz and Stegun's 7.1.26, whose absolute
@@ -28,7 +28,7 @@ def erf(x: Tensor) raises -> Tensor:
         `erf` of each element.
 
     Raises:
-        Error: If the graph cannot be built.
+        TensorError: If the graph cannot be built.
     """
     if x.dtype().is_half():
         return erf(x.float()).cast(x.dtype())
@@ -42,7 +42,7 @@ def erf(x: Tensor) raises -> Tensor:
     return sign * (1.0 - p * t * (-(x * x)).exp())
 
 
-def gelu(x: Tensor) raises -> Tensor:
+def gelu(x: Tensor) raises TensorError -> Tensor:
     """Computes the Gaussian error linear unit, `x` times the normal
     distribution function of `x`.
 
@@ -58,7 +58,7 @@ def gelu(x: Tensor) raises -> Tensor:
         The activations.
 
     Raises:
-        Error: If the graph cannot be built.
+        TensorError: If the graph cannot be built.
     """
     if x.dtype().is_half():
         return gelu(x.float()).cast(x.dtype())
@@ -76,7 +76,7 @@ def gelu(x: Tensor) raises -> Tensor:
 # ---- losses
 
 
-def mse_loss(a: Tensor, b: Tensor) raises -> Tensor:
+def mse_loss(a: Tensor, b: Tensor) raises TensorError -> Tensor:
     """Computes the mean squared difference of two tensors, 16-bit floats
     in `float32`, as in PyTorch's autocast.
 
@@ -88,17 +88,21 @@ def mse_loss(a: Tensor, b: Tensor) raises -> Tensor:
         A scalar.
 
     Raises:
-        Error: If the shapes differ. PyTorch broadcasts them with a
+        TensorError: If the shapes differ. PyTorch broadcasts them with a
             warning.
     """
     if a.shape() != b.shape():
-        raise Error(t"mse_loss of shapes {a.shape()} and {b.shape()}")
+        raise TensorError(
+            .shape, t"mse_loss of shapes {a.shape()} and {b.shape()}"
+        )
     var x = a.float() if a.dtype().is_half() else a
     var y = b.float() if b.dtype().is_half() else b
     return (x - y).square().mean()
 
 
-def binary_cross_entropy(p: Tensor, target: Tensor) raises -> Tensor:
+def binary_cross_entropy(
+    p: Tensor, target: Tensor
+) raises TensorError -> Tensor:
     """Computes the mean binary cross-entropy of probabilities.
 
     Logarithms are limited to at least -100, as in PyTorch, so that a
@@ -112,11 +116,12 @@ def binary_cross_entropy(p: Tensor, target: Tensor) raises -> Tensor:
         A scalar.
 
     Raises:
-        Error: If the shapes differ.
+        TensorError: If the shapes differ.
     """
     if p.shape() != target.shape():
-        raise Error(
-            t"binary_cross_entropy of shapes {p.shape()} and {target.shape()}"
+        raise TensorError(
+            .shape,
+            t"binary_cross_entropy of shapes {p.shape()} and {target.shape()}",
         )
     var q = 1.0 - p
     # The logarithm never sees a 0, whose infinite gradient times the
@@ -135,7 +140,7 @@ def binary_cross_entropy(p: Tensor, target: Tensor) raises -> Tensor:
 
 def max_pool2d(
     x: Tensor, kernel: Int, stride: Int = -1, padding: Int = 0
-) raises -> Tensor:
+) raises TensorError -> Tensor:
     """Takes the maximum over square windows of the last two dimensions.
 
     Args:
@@ -149,10 +154,12 @@ def max_pool2d(
         A tensor of shape `(..., H', W')`.
 
     Raises:
-        Error: If `padding` is negative or more than half of `kernel`.
+        TensorError: If `padding` is negative or more than half of `kernel`.
     """
     if padding < 0 or 2 * padding > kernel:
-        raise Error(t"max_pool2d: padding {padding} for a window of {kernel}")
+        raise TensorError(
+            .value, t"max_pool2d: padding {padding} for a window of {kernel}"
+        )
     if padding == 0:
         return x.max_pool2d(kernel, stride)
     var border = _pad_last_two(x.ndim(), padding, padding)
@@ -161,7 +168,9 @@ def max_pool2d(
     return padded.max_pool2d(kernel, stride)
 
 
-def adaptive_avg_pool2d(x: Tensor, height: Int, width: Int) raises -> Tensor:
+def adaptive_avg_pool2d(
+    x: Tensor, height: Int, width: Int
+) raises TensorError -> Tensor:
     """Averages the last two dimensions down to a given size.
 
     Output row `i` averages input rows `floor(i H / height)` up to
@@ -177,7 +186,7 @@ def adaptive_avg_pool2d(x: Tensor, height: Int, width: Int) raises -> Tensor:
         A tensor of shape `(..., height, width)`.
 
     Raises:
-        Error: If `height` or `width` is not positive.
+        TensorError: If `height` or `width` is not positive.
     """
     var s = x.shape()
     var h = s[len(s) - 2]
@@ -187,7 +196,9 @@ def adaptive_avg_pool2d(x: Tensor, height: Int, width: Int) raises -> Tensor:
     return _resample(x, _averages(h, height), _averages(w, width))
 
 
-def interpolate_bilinear(x: Tensor, height: Int, width: Int) raises -> Tensor:
+def interpolate_bilinear(
+    x: Tensor, height: Int, width: Int
+) raises TensorError -> Tensor:
     """Resizes the last two dimensions by bilinear interpolation.
 
     This is `F.interpolate(x, size, mode="bilinear", align_corners=False)`:
@@ -202,7 +213,7 @@ def interpolate_bilinear(x: Tensor, height: Int, width: Int) raises -> Tensor:
         A tensor of shape `(..., height, width)`.
 
     Raises:
-        Error: If `height` or `width` is not positive.
+        TensorError: If `height` or `width` is not positive.
     """
     var s = x.shape()
     var h = s[len(s) - 2]
@@ -213,8 +224,8 @@ def interpolate_bilinear(x: Tensor, height: Int, width: Int) raises -> Tensor:
 
 
 def per_frame[
-    F: def(Tensor) raises -> Tensor
-](f: F, x: Tensor) raises -> Tensor:
+    F: def(Tensor) raises TensorError -> Tensor
+](f: F, x: Tensor) raises TensorError -> Tensor:
     """Applies a function of images to every frame of some videos.
 
     Parameters:
@@ -228,7 +239,7 @@ def per_frame[
         A tensor of shape `(B, C', T, H', W')`.
 
     Raises:
-        Error: If `x` does not have 5 dimensions, or `f` raises.
+        TensorError: If `x` does not have 5 dimensions, or `f` raises.
     """
     var y = f(rearrange(x, "b c t h w -> (b t) c h w"))
     return rearrange(y, "(b t) c h w -> b c t h w", {"b": x.shape()[0]})
@@ -243,17 +254,19 @@ def _pad_last_two(ndim: Int, before: Int, after: Int) -> List[Int]:
     return out^
 
 
-def _resample(x: Tensor, rows: Tensor, cols: Tensor) raises -> Tensor:
+def _resample(
+    x: Tensor, rows: Tensor, cols: Tensor
+) raises TensorError -> Tensor:
     """Applies `rows`, of shape (H', H), and `cols`, of shape (W', W), to
     the last two dimensions of `x`."""
     var y = x.dot(cols.to(x.device()).transpose()).transpose(-1, -2)
     return y.dot(rows.to(x.device()).transpose()).transpose(-1, -2)
 
 
-def _averages(n: Int, m: Int) raises -> Tensor:
+def _averages(n: Int, m: Int) raises TensorError -> Tensor:
     """The (m, n) matrix of adaptive average pooling from `n` to `m`."""
     if m <= 0:
-        raise Error(t"adaptive_avg_pool2d: output size {m}")
+        raise TensorError(.value, t"adaptive_avg_pool2d: output size {m}")
     var a = List[Float64](length=m * n, fill=0.0)
     for i in range(m):
         var lo = i * n // m
@@ -263,10 +276,10 @@ def _averages(n: Int, m: Int) raises -> Tensor:
     return Tensor.from_list(a, [m, n])
 
 
-def _hats(n: Int, m: Int) raises -> Tensor:
+def _hats(n: Int, m: Int) raises TensorError -> Tensor:
     """The (m, n) matrix of linear interpolation from `n` to `m`."""
     if m <= 0:
-        raise Error(t"interpolate_bilinear: output size {m}")
+        raise TensorError(.value, t"interpolate_bilinear: output size {m}")
     var a = List[Float64](length=m * n, fill=0.0)
     for i in range(m):
         var at = (Float64(i) + 0.5) * Float64(n) / Float64(m) - 0.5
@@ -289,7 +302,7 @@ def conv_transpose2d(
     stride: Int = 1,
     padding: Int = 0,
     output_padding: Int = 0,
-) raises -> Tensor:
+) raises TensorError -> Tensor:
     """Applies the transpose of a strided convolution, which enlarges its
     input.
 
@@ -309,7 +322,7 @@ def conv_transpose2d(
         output_padding, ...)`.
 
     Raises:
-        Error: If the shapes do not match, `padding` is `K` or more, or
+        TensorError: If the shapes do not match, `padding` is `K` or more, or
             `output_padding` is not less than `stride`.
 
     Performance:
@@ -319,14 +332,21 @@ def conv_transpose2d(
     var xs = x.shape()
     var ws = weight.shape()
     if len(xs) != 4 or len(ws) != 4 or xs[1] != ws[0] or ws[2] != ws[3]:
-        raise Error(t"conv_transpose2d of input {xs} with weight {ws}")
+        raise TensorError(
+            .shape, t"conv_transpose2d of input {xs} with weight {ws}"
+        )
     var k = ws[2]
     if padding < 0 or padding >= k:
-        raise Error(t"conv_transpose2d: padding {padding} for kernel {k}")
+        raise TensorError(
+            .value, t"conv_transpose2d: padding {padding} for kernel {k}"
+        )
     if output_padding < 0 or output_padding >= max(stride, 1):
-        raise Error(
-            t"conv_transpose2d: output_padding {output_padding} for stride"
-            t" {stride}"
+        raise TensorError(
+            .value,
+            (
+                t"conv_transpose2d: output_padding {output_padding} for stride"
+                t" {stride}"
+            ),
         )
     var y: Tensor
     if stride == k and padding == 0 and output_padding == 0:

@@ -3,7 +3,7 @@ small encoder of its `video_jepa` (`mojepa.resnet`)."""
 
 from std.math import sqrt
 
-from minigrad import Tensor
+from minigrad import Tensor, TensorError
 from minigrad.nn import BatchNorm, Conv2d, Module, collect
 
 from .state import StateDict, Stateful, join
@@ -25,7 +25,7 @@ struct Shortcut(Copyable, Module, Stateful):
         stride: Int,
         *,
         plain: Bool = False,
-    ) raises:
+    ) raises TensorError:
         """Draws the weights as `BasicBlock` does.
 
         Args:
@@ -35,12 +35,12 @@ struct Shortcut(Copyable, Module, Stateful):
             plain: Whether to draw them as PyTorch does by default.
 
         Raises:
-            Error: If the layers cannot be allocated.
+            TensorError: If the layers cannot be allocated.
         """
         self.conv = _conv(in_channels, out_channels, 1, stride, plain)
         self.norm = BatchNorm(out_channels)
 
-    def __call__(self, x: Tensor) raises -> Tensor:
+    def __call__(self, x: Tensor) raises TensorError -> Tensor:
         """Applies the layers.
 
         Args:
@@ -51,7 +51,7 @@ struct Shortcut(Copyable, Module, Stateful):
             rounded up.
 
         Raises:
-            Error: If the shape of `x` does not fit.
+            TensorError: If the shape of `x` does not fit.
         """
         return self.norm(self.conv(x))
 
@@ -65,7 +65,9 @@ struct Shortcut(Copyable, Module, Stateful):
         out.extend(self.norm.parameters())
         return out^
 
-    def add_state(self, prefix: String, mut state: StateDict) raises:
+    def add_state(
+        self, prefix: String, mut state: StateDict
+    ) raises TensorError:
         """Adds the tensors under torchvision's names, `0` and `1`.
 
         Args:
@@ -73,7 +75,7 @@ struct Shortcut(Copyable, Module, Stateful):
             state: The dictionary to add to.
 
         Raises:
-            Error: If a name is taken.
+            TensorError: If a name is taken.
         """
         state.add(join(prefix, "0"), self.conv)
         state.add(join(prefix, "1"), self.norm)
@@ -102,7 +104,7 @@ struct BasicBlock(Copyable, Module, Stateful):
         stride: Int = 1,
         *,
         plain: Bool = False,
-    ) raises:
+    ) raises TensorError:
         """Draws the convolutions as torchvision does: normal, with
         variance `2 / (out_channels * kernel_size**2)`.
 
@@ -115,7 +117,7 @@ struct BasicBlock(Copyable, Module, Stateful):
                 with `downsample` named `shortcut`.
 
         Raises:
-            Error: If the layers cannot be allocated.
+            TensorError: If the layers cannot be allocated.
         """
         self._shortcut_name = "shortcut" if plain else "downsample"
         self.conv1 = _conv(in_channels, out_channels, 3, stride, plain)
@@ -128,7 +130,7 @@ struct BasicBlock(Copyable, Module, Stateful):
                 in_channels, out_channels, stride, plain=plain
             )
 
-    def __call__(self, x: Tensor) raises -> Tensor:
+    def __call__(self, x: Tensor) raises TensorError -> Tensor:
         """Applies the block.
 
         Args:
@@ -139,7 +141,7 @@ struct BasicBlock(Copyable, Module, Stateful):
             rounded up.
 
         Raises:
-            Error: If the shape of `x` does not fit.
+            TensorError: If the shape of `x` does not fit.
         """
         var h = self.bn1(self.conv1(x)).relu()
         h = self.bn2(self.conv2(h))
@@ -161,7 +163,9 @@ struct BasicBlock(Copyable, Module, Stateful):
             out.extend(shortcut.parameters())
         return out^
 
-    def add_state(self, prefix: String, mut state: StateDict) raises:
+    def add_state(
+        self, prefix: String, mut state: StateDict
+    ) raises TensorError:
         """Adds the tensors under torchvision's names, or eb_jepa's.
 
         Args:
@@ -169,7 +173,7 @@ struct BasicBlock(Copyable, Module, Stateful):
             state: The dictionary to add to.
 
         Raises:
-            Error: If a name is taken.
+            TensorError: If a name is taken.
         """
         state.add(join(prefix, "conv1"), self.conv1)
         state.add(join(prefix, "bn1"), self.bn1)
@@ -195,7 +199,9 @@ struct ResNet18(Backbone, Copyable):
     var blocks: List[BasicBlock]
     """The eight blocks: torchvision's `layer1` to `layer4`, two each."""
 
-    def __init__(out self, in_channels: Int = 3, width: Int = 64) raises:
+    def __init__(
+        out self, in_channels: Int = 3, width: Int = 64
+    ) raises TensorError:
         """Draws the weights as torchvision and eb_jepa do.
 
         Args:
@@ -204,7 +210,7 @@ struct ResNet18(Backbone, Copyable):
                 has twice as many as the one before (defaults to 64).
 
         Raises:
-            Error: If the layers cannot be allocated.
+            TensorError: If the layers cannot be allocated.
         """
         self.conv1 = Conv2d(in_channels, width, 3, padding=2, bias=False)
         self.bn1 = BatchNorm(width)
@@ -225,7 +231,7 @@ struct ResNet18(Backbone, Copyable):
         """
         return 8 * self.conv1.weight.shape()[0]
 
-    def __call__(self, x: Tensor) raises -> Tensor:
+    def __call__(self, x: Tensor) raises TensorError -> Tensor:
         """Computes the features of images.
 
         Args:
@@ -236,7 +242,7 @@ struct ResNet18(Backbone, Copyable):
             averaged over height and width.
 
         Raises:
-            Error: If the shape of `x` does not fit.
+            TensorError: If the shape of `x` does not fit.
         """
         var h = self.bn1(self.conv1(x)).relu()
         for block in self.blocks:
@@ -255,7 +261,9 @@ struct ResNet18(Backbone, Copyable):
             out.extend(block.parameters())
         return out^
 
-    def add_state(self, prefix: String, mut state: StateDict) raises:
+    def add_state(
+        self, prefix: String, mut state: StateDict
+    ) raises TensorError:
         """Adds the tensors under eb_jepa's names: torchvision's, within
         `backbone`.
 
@@ -264,7 +272,7 @@ struct ResNet18(Backbone, Copyable):
             state: The dictionary to add to.
 
         Raises:
-            Error: If a name is taken.
+            TensorError: If a name is taken.
         """
         var inner = join(prefix, "backbone")
         state.add(join(inner, "conv1"), self.conv1)
@@ -295,7 +303,7 @@ struct ResNet5(Copyable, Module, Stateful):
 
     def __init__(
         out self, in_channels: Int, hidden: Int, out_channels: Int
-    ) raises:
+    ) raises TensorError:
         """Draws the weights as PyTorch does by default.
 
         Args:
@@ -304,7 +312,7 @@ struct ResNet5(Copyable, Module, Stateful):
             out_channels: The size of the representation of a pixel.
 
         Raises:
-            Error: If the layers cannot be allocated.
+            TensorError: If the layers cannot be allocated.
         """
         self.conv1 = Conv2d(in_channels, hidden, 3, padding=1, bias=False)
         self.bn1 = BatchNorm(hidden)
@@ -312,7 +320,7 @@ struct ResNet5(Copyable, Module, Stateful):
         self.layer2 = BasicBlock(hidden, 2 * hidden, plain=True)
         self.layer3 = BasicBlock(2 * hidden, out_channels, plain=True)
 
-    def __call__(self, x: Tensor) raises -> Tensor:
+    def __call__(self, x: Tensor) raises TensorError -> Tensor:
         """Encodes frames.
 
         Args:
@@ -322,7 +330,7 @@ struct ResNet5(Copyable, Module, Stateful):
             Their representations, `(N, out_channels, H, W)`.
 
         Raises:
-            Error: If the shape of `x` does not fit.
+            TensorError: If the shape of `x` does not fit.
         """
         var h = self.bn1(self.conv1(x)).relu()
         return self.layer3(self.layer2(self.layer1(h)))
@@ -337,7 +345,9 @@ struct ResNet5(Copyable, Module, Stateful):
             self.conv1, self.bn1, self.layer1, self.layer2, self.layer3
         )
 
-    def add_state(self, prefix: String, mut state: StateDict) raises:
+    def add_state(
+        self, prefix: String, mut state: StateDict
+    ) raises TensorError:
         """Adds the tensors under eb_jepa's names.
 
         Args:
@@ -345,7 +355,7 @@ struct ResNet5(Copyable, Module, Stateful):
             state: The dictionary to add to.
 
         Raises:
-            Error: If a name is taken.
+            TensorError: If a name is taken.
         """
         state.add(join(prefix, "conv1"), self.conv1)
         state.add(join(prefix, "bn1"), self.bn1)
@@ -365,7 +375,7 @@ trait Backbone(Module, Stateful):
         """
         ...
 
-    def __call__(self, x: Tensor) raises -> Tensor:
+    def __call__(self, x: Tensor) raises TensorError -> Tensor:
         """Computes the features of images.
 
         Args:
@@ -375,7 +385,7 @@ trait Backbone(Module, Stateful):
             The features, `(N, features_dim())`.
 
         Raises:
-            Error: If the shape of `x` does not fit.
+            TensorError: If the shape of `x` does not fit.
         """
         ...
 
@@ -386,7 +396,7 @@ def _conv(
     kernel_size: Int,
     stride: Int,
     plain: Bool = False,
-) raises -> Conv2d:
+) raises TensorError -> Conv2d:
     """A convolution that keeps height and width but for its stride, with
     PyTorch's `kaiming_normal_(mode="fan_out", nonlinearity="relu")`, or
     its default weights if `plain`."""

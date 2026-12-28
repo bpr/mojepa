@@ -7,10 +7,12 @@ whether a later `backward()` flows through a result, which `no_grad()`
 here cuts.
 """
 
-from minigrad import Tensor
+from minigrad import Tensor, TensorError
 
 
-def no_grad[F: def() raises -> Tensor](f: F) raises -> Tensor:
+def no_grad[
+    F: def() raises TensorError -> Tensor
+](f: F) raises TensorError -> Tensor:
     """Evaluates `f` and treats the result as a constant.
 
     This is PyTorch's `with torch.no_grad():` around the body of `f`:
@@ -26,7 +28,7 @@ def no_grad[F: def() raises -> Tensor](f: F) raises -> Tensor:
         The value of `f()`, detached.
 
     Raises:
-        Error: If `f` raises.
+        TensorError: If `f` raises.
 
     Examples:
 
