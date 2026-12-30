@@ -16,7 +16,7 @@ mkdir -p "$dir"
 partial=$(mktemp "$dir/moving-mnist.XXXXXX")
 trap 'rm -f "$partial"' EXIT
 curl -fL --progress-bar -o "$partial" "$url"
-if [ "$(stat -c %s "$partial")" != "$size" ]; then
+if [ "$(wc -c <"$partial")" -ne "$size" ]; then
     echo "the download is not $size bytes long" >&2
     exit 1
 fi

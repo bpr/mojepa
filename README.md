@@ -43,12 +43,13 @@ this one (`../minigrad`). mojepa adds what eb_jepa needs beyond it:
 
 ## Using it from another project
 
-In a [pixi](https://pixi.sh) project on Linux x86-64, with Mojo 1.3 or 1.4,
-add [Mojo Forge](https://prefix.dev/channels/mojo-forge) to the channels in
+mojepa runs on Linux (x86-64 and ARM) and on macOS (Apple silicon). In a
+[pixi](https://pixi.sh) project with Mojo 1.3 or 1.4, add
+[Mojo Forge](https://prefix.dev/channels/mojo-forge) to the channels in
 `pixi.toml`, and then mojepa, which brings minigrad:
 
 ```toml
-channels = ["https://conda.modular.com/max", "https://forge.mojolang.org", "conda-forge"]
+channels = ["https://conda.modular.com/max", "conda-forge", "https://forge.mojolang.org"]
 ```
 
 ```sh

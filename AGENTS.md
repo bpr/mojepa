@@ -20,7 +20,8 @@ training loops.
 
 ## Commands
 
-All tooling runs through pixi (linux-64 only), from the repository root:
+All tooling runs through pixi (linux-64, linux-aarch64, and osx-arm64), from the
+repository root:
 
 ```sh
 pixi run test                        # every tests/test_*.mojo, 4 at a time
@@ -52,10 +53,14 @@ CUDA_VISIBLE_DEVICES=-1 ...          # hide the GPU
   minigrad itself pins Mojo 1.3, so a change made there must compile on
   both. It gets fixes and general engine work; what only eb_jepa needs
   goes here.
-- `.github/workflows/test.yml` runs the tests on GitHub, for each push to
-  `master` and each pull request; the job `nightly` runs them every Monday
-  with the newest Mojo nightly. The job `stable` runs them with Mojo 1.3.0.
-  All use minigrad's `master`, so push minigrad first.
+- `.github/workflows/test.yml` runs the tests on GitHub, on Linux x86-64,
+  Linux ARM, and macOS, for each push to `master` and each pull request; the
+  job `nightly` runs them every Monday with the newest Mojo nightly. The job
+  `stable` runs them with Mojo 1.3.0. All use minigrad's `master`, so push
+  minigrad first.
+- **One source for every platform**: no system calls of one system, no CPU
+  intrinsics, no branches for a platform. If one source can't do it, use MAX
+  before platform-specific code.
 - Stdlib sources: `~/src/mojo/repos/modular/Mojo/stdlib/std`. Docs and
   changelog: `~/src/mojo/repos/modular/Mojo/docs` (check these when unsure
   of an API).

@@ -4,8 +4,9 @@ mojepa is published to [Mojo Forge](https://prefix.dev/channels/mojo-forge)
 (`https://forge.mojolang.org`) as a `noarch` conda package of its `.mojo`
 sources, built by `pixi-build-mojo` from the `[package]` tables of `pixi.toml`.
 The user's Mojo compiles them, so one package serves Mojo 1.3 and 1.4.
-It runs on Linux x86-64 only, and takes minigrad from Mojo Forge. The training
-programs in `examples/` are not in it.
+It runs on Linux (x86-64 and ARM) and macOS (Apple silicon), with minigrad
+0.2.2 or newer, which it takes from Mojo Forge. The training programs in
+`examples/` are not in it.
 
 `LICENSES` is `LICENSE` followed by `NOTICE`, as a package can name only one
 license file. Write it again if either changes.

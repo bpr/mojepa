@@ -15,7 +15,11 @@ jobs:
   # On the nightly in pixi.lock, with minigrad's master branch. GitHub's machines
   # have no GPU, so everything runs on the CPU
   test:
-    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, ubuntu-24.04-arm, macos-latest]
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     defaults:
       run:
@@ -37,7 +41,11 @@ jobs:
 
   # The published package promises to work with Mojo 1.3 too
   stable:
-    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, ubuntu-24.04-arm, macos-latest]
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     defaults:
       run:
@@ -56,7 +64,7 @@ jobs:
           run-install: false
       - name: Take Mojo 1.3.0 instead of the locked nightly
         run: |
-          sed -i -e "s|conda.modular.com/max-nightly'|conda.modular.com/max'|" \
+          sed -i.bak -e "s|conda.modular.com/max-nightly'|conda.modular.com/max'|" \
               -e 's|^mojo = .*|mojo = "==1.3.0"|' pixi.toml
           rm pixi.lock
           pixi run mojo --version
